@@ -1,0 +1,119 @@
+{
+  "schemaVersion": 4,
+  "handcraftedLevels": [
+    {
+      "levelNumber": 1,
+      "difficulty": "Easy",
+      "tutorialHintText": "Tap a free snake to guide it out!",
+      "cols": 5,
+      "rows": 5,
+      "snakes": [
+        { "coords": [4, 4, 3, 4, 2, 4, 2, 3, 2, 2, 3, 2, 3, 1, 2, 1] },
+        { "coords": [1, 4, 0, 4, 0, 3, 0, 2, 0, 1, 0, 0, 1, 0, 2, 0] },
+        { "coords": [3, 0, 4, 0, 4, 1, 4, 2, 4, 3, 3, 3] }
+      ]
+    },
+    {
+      "levelNumber": 2,
+      "difficulty": "Easy",
+      "tutorialHintText": "Clear blocking snakes first!",
+      "cols": 5,
+      "rows": 5,
+      "snakes": [
+        { "coords": [4, 4, 3, 4, 2, 4, 2, 3] },
+        { "coords": [1, 4, 0, 4, 0, 3, 0, 2] },
+        { "coords": [0, 1, 0, 0, 1, 0, 2, 0] },
+        { "coords": [3, 0, 4, 0, 4, 1, 4, 2] },
+        { "coords": [1, 3, 1, 2, 1, 1, 2, 1, 3, 1] },
+        { "coords": [2, 2, 3, 2, 3, 3, 4, 3] }
+      ]
+    },
+    {
+      "levelNumber": 3,
+      "difficulty": "Easy",
+      "tutorialHintText": "Stuck? Tap Hint to highlight a free snake!",
+      "cols": 6,
+      "rows": 6,
+      "snakes": [
+        { "coords": [5, 5, 4, 5, 3, 5, 2, 5] },
+        { "coords": [1, 5, 0, 5, 0, 4, 0, 3] },
+        { "coords": [0, 2, 0, 1, 0, 0, 1, 0] },
+        { "coords": [2, 0, 3, 0, 4, 0, 5, 0] },
+        { "coords": [5, 1, 5, 2, 5, 3, 5, 4] },
+        { "coords": [4, 4, 3, 4, 3, 3, 4, 3] },
+        { "coords": [1, 4, 2, 4, 2, 3] },
+        { "coords": [1, 3, 1, 2, 1, 1] },
+        { "coords": [4, 1, 4, 2, 3, 2] },
+        { "coords": [3, 1, 2, 1, 2, 2] }
+      ]
+    },
+    {
+      "levelNumber": 4,
+      "difficulty": "Easy",
+      "tutorialHintText": "Tap Grid to see clear exit paths!",
+      "cols": 7,
+      "rows": 8,
+      "snakes": [
+        { "coords": [6, 7, 5, 7, 4, 7, 3, 7, 2, 7] },
+        { "coords": [1, 7, 0, 7, 0, 6, 0, 5, 0, 4] },
+        { "coords": [0, 3, 0, 2, 0, 1, 0, 0, 1, 0] },
+        { "coords": [2, 0, 3, 0, 4, 0, 5, 0, 6, 0, 6, 1] },
+        { "coords": [6, 2, 6, 3, 6, 4, 6, 5, 6, 6] },
+        { "coords": [5, 6, 4, 6, 4, 5] },
+        { "coords": [5, 5, 5, 4, 4, 4] },
+        { "coords": [3, 6, 3, 5, 2, 5] },
+        { "coords": [2, 6, 1, 6, 1, 5] },
+        { "coords": [1, 4, 1, 3, 2, 3] },
+        { "coords": [2, 4, 3, 4, 3, 3] },
+        { "coords": [1, 1, 1, 2, 2, 2] },
+        { "coords": [2, 1, 3, 1, 3, 2] },
+        { "coords": [5, 1, 4, 1, 4, 2] },
+        { "coords": [5, 2, 5, 3, 4, 3] }
+      ]
+    },
+    {
+      "levelNumber": 5,
+      "difficulty": "Easy",
+      "tutorialHintText": "Tap Clean to remove a blocking snake!",
+      "cols": 9,
+      "rows": 9,
+      "snakes": [
+        { "coords": [8, 8, 7, 8, 6, 8, 5, 8, 4, 8] },
+        { "coords": [3, 8, 2, 8, 1, 8, 0, 8, 0, 7, 0, 6] },
+        { "coords": [0, 5, 0, 4, 0, 3, 0, 2] },
+        { "coords": [0, 1, 0, 0, 1, 0, 2, 0, 3, 0, 4, 0] },
+        { "coords": [5, 0, 6, 0, 7, 0, 8, 0, 8, 1] },
+        { "coords": [8, 2, 8, 3, 8, 4, 8, 5, 8, 6, 8, 7] },
+        { "coords": [1, 7, 2, 7, 2, 6] },
+        { "coords": [1, 6, 1, 5, 2, 5] },
+        { "coords": [7, 7, 7, 6, 6, 6] },
+        { "coords": [6, 7, 5, 7, 5, 6] },
+        { "coords": [4, 7, 3, 7, 3, 6] },
+        { "coords": [4, 6, 4, 5, 3, 5] },
+        { "coords": [1, 4, 2, 4, 3, 4, 4, 4] },
+        { "coords": [1, 1, 2, 1, 2, 2] },
+        { "coords": [1, 2, 1, 3, 2, 3] },
+        { "coords": [3, 1, 4, 1, 4, 2] },
+        { "coords": [3, 2, 3, 3, 4, 3] },
+        { "coords": [7, 5, 7, 4, 6, 4] },
+        { "coords": [6, 5, 5, 5, 5, 4] },
+        { "coords": [7, 1, 6, 1, 6, 2] },
+        { "coords": [5, 1, 5, 2, 5, 3] },
+        { "coords": [7, 2, 7, 3, 6, 3] }
+      ]
+    }
+  ],
+  "normalBandLevels": [
+    { "levelNumber": 6,  "cols": 10, "rows": 11, "minSnakes": 28, "idealSnakes": 30, "maxSnakes": 32, "maxInitialFree": 3, "minWaveDepth": 9,  "shapeType": 0 },
+    { "levelNumber": 7,  "cols": 11, "rows": 12, "minSnakes": 34, "idealSnakes": 36, "maxSnakes": 38, "maxInitialFree": 3, "minWaveDepth": 11, "shapeType": 0 },
+    { "levelNumber": 8,  "cols": 12, "rows": 13, "minSnakes": 44, "idealSnakes": 47, "maxSnakes": 50, "maxInitialFree": 2, "minWaveDepth": 15, "shapeType": 0 },
+    { "levelNumber": 9,  "cols": 11, "rows": 13, "minSnakes": 38, "idealSnakes": 41, "maxSnakes": 44, "maxInitialFree": 3, "minWaveDepth": 12, "shapeType": 0 },
+    { "levelNumber": 10, "cols": 13, "rows": 15, "minSnakes": 54, "idealSnakes": 58, "maxSnakes": 62, "maxInitialFree": 2, "minWaveDepth": 18, "shapeType": 0 }
+  ],
+  "sawtoothCycle": [
+    { "slot": 1, "label": "Playful Hard Flow",       "difficulty": "Hard",   "baseCols": 14, "baseRows": 16, "baseSnakes": 54, "snakesPerCycle": 14, "maxSnakesCap": 120, "maxInitialFree": 3, "minWaveDepth": 16 },
+    { "slot": 2, "label": "Rhythmic Interlock Flow", "difficulty": "Hard",   "baseCols": 15, "baseRows": 17, "baseSnakes": 60, "snakesPerCycle": 14, "maxSnakesCap": 132, "maxInitialFree": 3, "minWaveDepth": 18 },
+    { "slot": 3, "label": "Tricky Trap Spike",       "difficulty": "Hard",   "baseCols": 16, "baseRows": 19, "baseSnakes": 74, "snakesPerCycle": 14, "maxSnakesCap": 145, "maxInitialFree": 2, "minWaveDepth": 22 },
+    { "slot": 4, "label": "Brutal Hard Boss Spike",  "difficulty": "Master", "baseCols": 17, "baseRows": 21, "baseSnakes": 86, "snakesPerCycle": 14, "maxSnakesCap": 155, "maxInitialFree": 2, "minWaveDepth": 26 }
+  ]
+}

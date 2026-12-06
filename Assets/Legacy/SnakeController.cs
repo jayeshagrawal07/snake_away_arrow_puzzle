@@ -6,7 +6,7 @@ using UnityEngine;
 [RequireComponent(typeof(LineRenderer))]
 public class SnakeController : MonoBehaviour
 {
-    public Color bodyColor = new Color(0.04f, 0.06f, 0.12f);     // Deep Crisp Navy-Black
+    public Color bodyColor = new Color(0.051f, 0.082f, 0.169f, 1f); // Deep Crisp Navy-Black (#0D152B)
     public Color exitBlueColor = new Color(0.12f, 0.42f, 0.98f); // Royal Blue when exiting!
     public Color hitColor = new Color(0.96f, 0.14f, 0.20f);      // Collision Red
     public Color hintColor = new Color(0.08f, 0.78f, 0.36f);     // Hint Green
@@ -15,6 +15,7 @@ public class SnakeController : MonoBehaviour
     [Min(1f)] public float slitherSpeed = 11f;
 
     [HideInInspector] public bool isMoving = false;
+    [HideInInspector] public bool isExiting = false;
     [HideInInspector] public bool isCleared = false;
     [HideInInspector] public List<Vector2Int> gridCells = new List<Vector2Int>();
 
@@ -29,12 +30,45 @@ public class SnakeController : MonoBehaviour
     private static Sprite cachedHeadWithTongueSprite;
     private static Sprite cachedImpactCircleSprite;
 
+    private static readonly float[] TailUPts = { 0.00f, 0.20f, 0.42f, 0.64f, 0.82f, 0.93f, 1.00f };
+    private static readonly float[] TailWPts = { 1.00f, 0.93f, 0.74f, 0.46f, 0.21f, 0.09f, 0.00f };
+    private readonly List<Vector2> roundedBuffer = new List<Vector2>(32);
+    private readonly List<Vector3> finalPtsBuffer = new List<Vector3>(128);
+    private readonly List<Vector3> refinedBuffer = new List<Vector3>(144);
+    private readonly List<Vector2> impactPtsBuffer = new List<Vector2>(32);
+    private readonly Keyframe[] tailKeysBuffer = new Keyframe[9];
+    private Vector3[] posUploadBuffer = System.Array.Empty<Vector3>();
+
     void Awake()
     {
         lr = GetComponent<LineRenderer>();
-        Collider2D col = GetComponent<Collider2D>();
-        if (col != null) col.enabled = false;
+        DisableColliders();
         SetupLineRenderer();
+    }
+
+    void DisableColliders()
+    {
+        Collider2D[] cols2D = GetComponentsInChildren<Collider2D>(true);
+        for (int i = 0; i < cols2D.Length; i++)
+        {
+            if (cols2D[i] != null)
+                cols2D[i].enabled = false;
+        }
+        Collider[] cols3D = GetComponentsInChildren<Collider>(true);
+        for (int i = 0; i < cols3D.Length; i++)
+        {
+            if (cols3D[i] != null)
+                cols3D[i].enabled = false;
+        }
+    }
+
+    void OnDestroy()
+    {
+        if (isExiting && GameManager.Instance != null)
+        {
+            isExiting = false;
+            GameManager.Instance.OnSnakeEscapeAnimationFinished(this);
+        }
     }
 
     void SetupLineRenderer()
@@ -47,20 +81,19 @@ public class SnakeController : MonoBehaviour
 
         lr.material = sharedSmoothLineMat;
         lr.textureMode = LineTextureMode.Stretch;
-        lr.alignment = LineAlignment.View;
+        lr.alignment = LineAlignment.TransformZ;
         lr.useWorldSpace = true;
-        lr.numCapVertices = 0;
-        lr.numCornerVertices = 0;
+        lr.numCapVertices = 6;
+        lr.numCornerVertices = 6;
         lr.sortingOrder = 5;
 
         AnimationCurve taper = new AnimationCurve();
-        taper.AddKey(0.00f, 0.76f);
-        taper.AddKey(0.07f, 1.00f);
-        taper.AddKey(0.75f, 0.96f);
-        taper.AddKey(0.88f, 0.78f);
-        taper.AddKey(0.94f, 0.30f);
-        taper.AddKey(0.985f, 0.08f);
-        taper.AddKey(1.00f, 0.00f);
+        taper.AddKey(new Keyframe(0.00f, 0.76f, 0f, 0f));
+        taper.AddKey(new Keyframe(0.07f, 1.00f, 0f, 0f));
+        taper.AddKey(new Keyframe(0.84f, 1.00f, 0f, 0f));
+        taper.AddKey(new Keyframe(0.92f, 0.68f, -3.5f, -3.5f));
+        taper.AddKey(new Keyframe(0.975f, 0.16f, -6.0f, -6.0f));
+        taper.AddKey(new Keyframe(1.00f, 0.00f, -4.0f, 0f));
 
         lr.widthCurve = taper;
         lr.widthMultiplier = lineWidth;
@@ -69,15 +102,16 @@ public class SnakeController : MonoBehaviour
 
     static Texture2D GenerateAntiAliasedLineTexture()
     {
-        int w = 8, h = 64;
+        int w = 16, h = 128;
         Texture2D t = new Texture2D(w, h, TextureFormat.RGBA32, false);
         t.filterMode = FilterMode.Bilinear;
         t.wrapMode = TextureWrapMode.Clamp;
+        t.anisoLevel = 1;
 
         for (int y = 0; y < h; y++)
         {
             float ny = Mathf.Abs((y / (float)(h - 1)) * 2f - 1f);
-            float alpha = Mathf.Clamp01((0.92f - ny) / 0.16f);
+            float alpha = Mathf.Clamp01((0.92f - ny) / 0.12f);
             Color c = new Color(1f, 1f, 1f, alpha);
             for (int x = 0; x < w; x++) t.SetPixel(x, y, c);
         }
@@ -91,7 +125,7 @@ public class SnakeController : MonoBehaviour
         baseWaypoints = new List<Vector2>(worldPts);
         currentWaypoints = new List<Vector2>(worldPts);
 
-        lineWidth = customWidth;
+        lineWidth = Mathf.Max(customWidth, 0.032f);
         lr.widthMultiplier = lineWidth;
 
         RenderCleanSnakeBody(currentWaypoints);
@@ -127,8 +161,8 @@ public class SnakeController : MonoBehaviour
     {
         if (pts == null || pts.Count < 2) return;
 
-        List<Vector2> rounded = new List<Vector2>();
-        rounded.Add(pts[0]);
+        roundedBuffer.Clear();
+        roundedBuffer.Add(pts[0]);
 
         for (int i = 1; i < pts.Count - 1; i++)
         {
@@ -143,45 +177,162 @@ public class SnakeController : MonoBehaviour
 
             if (l1 > 0.03f && l2 > 0.03f && Vector2.Angle(d1, d2) > 10f)
             {
-                float cut = Mathf.Min(l1 * 0.22f, l2 * 0.22f, lineWidth * 0.80f);
+                float cut = Mathf.Min(l1 * 0.22f, l2 * 0.22f, lineWidth * 0.62f);
                 Vector2 pA = curr - d1.normalized * cut;
                 Vector2 pB = curr + d2.normalized * cut;
 
-                for (int s = 0; s <= 4; s++)
+                for (int s = 0; s <= 6; s++)
                 {
-                    float t = s / 4f;
+                    float t = s / 6f;
                     Vector2 arc = (1f - t) * (1f - t) * pA + 2f * (1f - t) * t * curr + t * t * pB;
-                    rounded.Add(arc);
+                    roundedBuffer.Add(arc);
                 }
             }
             else
             {
-                rounded.Add(curr);
+                roundedBuffer.Add(curr);
             }
         }
-        rounded.Add(pts[pts.Count - 1]);
+        roundedBuffer.Add(pts[pts.Count - 1]);
 
-        List<Vector3> finalPts = new List<Vector3>();
-        for (int i = 0; i < rounded.Count - 1; i++)
+        finalPtsBuffer.Clear();
+        for (int i = 0; i < roundedBuffer.Count - 1; i++)
         {
-            Vector2 a = rounded[i];
-            Vector2 b = rounded[i + 1];
+            Vector2 a = roundedBuffer[i];
+            Vector2 b = roundedBuffer[i + 1];
             float segLen = Vector2.Distance(a, b);
 
-            int steps = Mathf.Max(2, Mathf.CeilToInt(segLen / 0.06f));
+            int steps = Mathf.Max(2, Mathf.CeilToInt(segLen / 0.04f));
             for (int s = 0; s < steps; s++)
             {
                 float t = s / (float)steps;
                 Vector2 pos = Vector2.Lerp(a, b, t);
-                finalPts.Add(new Vector3(pos.x, pos.y, 0f));
+                finalPtsBuffer.Add(new Vector3(pos.x, pos.y, 0f));
             }
         }
 
-        Vector2 tail = rounded[rounded.Count - 1];
-        finalPts.Add(new Vector3(tail.x, tail.y, 0f));
+        Vector2 tail = roundedBuffer[roundedBuffer.Count - 1];
+        finalPtsBuffer.Add(new Vector3(tail.x, tail.y, 0f));
 
-        lr.positionCount = finalPts.Count;
-        lr.SetPositions(finalPts.ToArray());
+        ApplyDynamicTailTaper(finalPtsBuffer);
+        int ptCount = finalPtsBuffer.Count;
+        if (posUploadBuffer.Length < ptCount)
+            posUploadBuffer = new Vector3[Mathf.NextPowerOfTwo(ptCount)];
+        finalPtsBuffer.CopyTo(0, posUploadBuffer, 0, ptCount);
+        lr.positionCount = ptCount;
+        lr.SetPositions(posUploadBuffer);
+    }
+
+    private AnimationCurve dynamicTailCurve;
+
+    void ApplyDynamicTailTaper(List<Vector3> pts)
+    {
+        if (lr == null || pts == null || pts.Count < 2)
+            return;
+
+        float totalLen = 0f;
+        for (int i = 1; i < pts.Count; i++)
+            totalLen += Vector3.Distance(pts[i - 1], pts[i]);
+
+        if (totalLen <= 0.0005f)
+            return;
+
+        // Keep full body thickness constant everywhere and taper only the trailing ~0.95 cell at tail end.
+        float bodyWidth = Mathf.Max(0.02f, lr.widthMultiplier);
+        float desiredTailLen = bodyWidth * 2.55f;
+        float tailWorldLen = Mathf.Clamp(desiredTailLen, 0.02f, totalLen * 0.42f);
+        float tailStartDist = Mathf.Max(0f, totalLen - tailWorldLen);
+        float subStep = Mathf.Max(0.004f, tailWorldLen / 8f);
+
+        refinedBuffer.Clear();
+        refinedBuffer.Add(pts[0]);
+
+        float cumDist = 0f;
+        for (int i = 1; i < pts.Count; i++)
+        {
+            Vector3 a = pts[i - 1];
+            Vector3 b = pts[i];
+            float segLen = Vector3.Distance(a, b);
+            if (segLen <= 0.00001f)
+                continue;
+
+            float segEnd = cumDist + segLen;
+            if (segEnd > tailStartDist)
+            {
+                float splitStart = Mathf.Max(cumDist, tailStartDist);
+                int steps = Mathf.CeilToInt((segEnd - splitStart) / subStep);
+                for (int s = 1; s < steps; s++)
+                {
+                    float targetD = Mathf.Lerp(splitStart, segEnd, s / (float)steps);
+                    float localT = (targetD - cumDist) / segLen;
+                    if (localT > 0.001f && localT < 0.999f)
+                        refinedBuffer.Add(Vector3.Lerp(a, b, localT));
+                }
+            }
+
+            refinedBuffer.Add(b);
+            cumDist = segEnd;
+        }
+
+        if (refinedBuffer.Count >= 2)
+        {
+            pts.Clear();
+            pts.AddRange(refinedBuffer);
+        }
+
+        float tailStartT = Mathf.Clamp(tailStartDist / totalLen, 0.22f, 0.985f);
+        float neckT = Mathf.Min(0.07f, tailStartT * 0.35f);
+        float span = Mathf.Max(0.005f, 1f - tailStartT);
+
+        tailKeysBuffer[0] = new Keyframe(0.00f, 0.76f, 0f, 0f);
+        tailKeysBuffer[1] = new Keyframe(neckT, 1.00f, 0f, 0f);
+
+        for (int i = 0; i < TailUPts.Length; i++)
+        {
+            float t = (i == TailUPts.Length - 1) ? 1.00f : (tailStartT + TailUPts[i] * span);
+            float inSlope = 0f;
+            float outSlope = 0f;
+
+            if (i > 0)
+            {
+                float prevT = (i - 1 == 0) ? tailStartT : (tailStartT + TailUPts[i - 1] * span);
+                float dtPrev = Mathf.Max(0.0005f, t - prevT);
+                inSlope = (TailWPts[i] - TailWPts[i - 1]) / dtPrev;
+            }
+            if (i < TailUPts.Length - 1)
+            {
+                float nextT = (i + 1 == TailUPts.Length - 1) ? 1.00f : (tailStartT + TailUPts[i + 1] * span);
+                float dtNext = Mathf.Max(0.0005f, nextT - t);
+                outSlope = (TailWPts[i + 1] - TailWPts[i]) / dtNext;
+            }
+
+            if (i == 0)
+            {
+                inSlope = 0f;
+                outSlope = Mathf.Min(0f, outSlope * 0.35f);
+            }
+            else if (i == TailUPts.Length - 1)
+            {
+                inSlope = Mathf.Min(0f, inSlope);
+                outSlope = 0f;
+            }
+            else
+            {
+                float avg = 0.5f * (inSlope + outSlope);
+                float clamped = Mathf.Clamp(avg, Mathf.Min(inSlope, outSlope) * 1.15f, 0f);
+                inSlope = clamped;
+                outSlope = clamped;
+            }
+
+            tailKeysBuffer[2 + i] = new Keyframe(t, TailWPts[i], inSlope, outSlope);
+        }
+
+        if (dynamicTailCurve == null)
+            dynamicTailCurve = new AnimationCurve(tailKeysBuffer);
+        else
+            dynamicTailCurve.keys = tailKeysBuffer;
+
+        lr.widthCurve = dynamicTailCurve;
     }
 
     void CreateOrUpdateHead(List<Vector2> pts)
@@ -219,7 +370,7 @@ public class SnakeController : MonoBehaviour
 
         headHolder.transform.position = new Vector3(head.x, head.y, 0f);
         headHolder.transform.rotation = Quaternion.Euler(0f, 0f, angle - 90f);
-        headHolder.transform.localScale = Vector3.one * (lineWidth * 1.45f);
+        headHolder.transform.localScale = Vector3.one * (lineWidth * 1.22f);
     }
 
     public Vector2Int GetGridHead() => gridCells[0];
@@ -239,20 +390,24 @@ public class SnakeController : MonoBehaviour
 
     public void EraseImmediately()
     {
-        if (isMoving || isCleared) return;
+        if (isMoving || isExiting || isCleared) return;
 
         isCleared = true;
+        isExiting = false;
+        DisableColliders();
         if (GameManager.Instance != null)
         {
             GameManager.Instance.RevealDotsAlongSnake(baseWaypoints);
             GameManager.Instance.OnSnakeCleared(this);
+            GameManager.Instance.OnSnakeEscapeAnimationFinished(this);
         }
         Destroy(gameObject);
     }
 
     public void TriggerTap()
     {
-        if (isMoving || isCleared || GameManager.Instance.isPaused) return;
+        if (isMoving || isExiting || isCleared) return;
+        if (GameManager.Instance == null || GameManager.Instance.isPaused) return;
         if (!GameManager.Instance.RegisterChallengeTap()) return;
         StartCoroutine(ExecuteTapRoutine());
     }
@@ -276,7 +431,8 @@ public class SnakeController : MonoBehaviour
             while (moved < maxMoveDist)
             {
                 if (GameManager.Instance.isPaused) { yield return null; continue; }
-                float step = Mathf.Min(hitSpeed * Time.deltaTime, maxMoveDist - moved);
+                float dt = Mathf.Min(Time.deltaTime, 0.033f);
+                float step = Mathf.Min(hitSpeed * dt, maxMoveDist - moved);
                 moved += step;
                 AdvanceListAlongPath(currentWaypoints, fwd, step);
                 RenderCleanSnakeBody(currentWaypoints);
@@ -293,15 +449,17 @@ public class SnakeController : MonoBehaviour
 
             GameObject impactDot = SpawnImpactCircle(currentWaypoints[0] + fwd * (lineWidth * 0.45f));
 
-            List<Vector2> impactPts = new List<Vector2>(currentWaypoints);
+            impactPtsBuffer.Clear();
+            impactPtsBuffer.AddRange(currentWaypoints);
             float shakeTimer = 0.24f;
             while (shakeTimer > 0f)
             {
                 if (GameManager.Instance.isPaused) { yield return null; continue; }
-                shakeTimer -= Time.deltaTime;
+                float dt = Mathf.Min(Time.deltaTime, 0.033f);
+                shakeTimer -= dt;
                 Vector2 jitter = Random.insideUnitCircle * (lineWidth * 0.16f);
                 for (int i = 0; i < currentWaypoints.Count; i++)
-                    currentWaypoints[i] = impactPts[i] + jitter;
+                    currentWaypoints[i] = impactPtsBuffer[i] + jitter;
                 RenderCleanSnakeBody(currentWaypoints);
                 AlignHead(currentWaypoints);
                 yield return null;
@@ -314,15 +472,17 @@ public class SnakeController : MonoBehaviour
             while (elapsed < returnDuration)
             {
                 if (GameManager.Instance.isPaused) { yield return null; continue; }
-                elapsed += Time.deltaTime;
+                float dt = Mathf.Min(Time.deltaTime, 0.033f);
+                elapsed += dt;
                 float t = Mathf.SmoothStep(0f, 1f, elapsed / returnDuration);
-                currentWaypoints = LerpPointLists(impactPts, baseWaypoints, t);
+                LerpPointListsInto(impactPtsBuffer, baseWaypoints, t, currentWaypoints);
                 RenderCleanSnakeBody(currentWaypoints);
                 AlignHead(currentWaypoints);
                 yield return null;
             }
 
-            currentWaypoints = new List<Vector2>(baseWaypoints);
+            currentWaypoints.Clear();
+            currentWaypoints.AddRange(baseWaypoints);
             RenderCleanSnakeBody(currentWaypoints);
             AlignHead(currentWaypoints);
             SetColor(bodyColor);
@@ -330,9 +490,17 @@ public class SnakeController : MonoBehaviour
         }
         else
         {
-            // Point 4: Turn Vibrant Royal Blue when exiting!
+            // Turn Vibrant Royal Blue, immediately release occupancy/colliders,
+            // and play the full off-screen slither animation before triggering win!
+            isExiting = true;
             isCleared = true;
+            DisableColliders();
             SetColor(exitBlueColor);
+
+            Vector2 fwd = GetWorldForwardDir();
+            if (fwd.sqrMagnitude < 0.0001f)
+                fwd = Vector2.up;
+            fwd.Normalize();
 
             if (GameManager.Instance != null)
             {
@@ -342,28 +510,40 @@ public class SnakeController : MonoBehaviour
                 GameManager.Instance.RevealDotsAlongSnake(baseWaypoints);
             }
 
-            Vector2 fwd = GetWorldForwardDir();
-            float launchElapsed = 0f;
+            float exitCenterX = 0f;
+            float exitCenterY = 0f;
+            float exitHalfW = 9.5f;
+            float exitHalfH = 11.5f;
+            if (GameManager.Instance != null)
+                GameManager.Instance.GetExitViewportBounds(out exitCenterX, out exitCenterY, out exitHalfW, out exitHalfH);
 
-            while (currentWaypoints.Count > 1)
+            float launchElapsed = 0f;
+            while (currentWaypoints.Count > 1 && launchElapsed < 4.5f)
             {
-                if (GameManager.Instance.isPaused) { yield return null; continue; }
-                launchElapsed += Time.deltaTime;
+                if (GameManager.Instance != null && GameManager.Instance.isPaused)
+                {
+                    yield return null;
+                    continue;
+                }
+
+                float dt = Mathf.Min(Time.deltaTime, 0.033f);
+                launchElapsed += dt;
                 float acceleration = Mathf.SmoothStep(0.58f, 1f, Mathf.Clamp01(launchElapsed / 0.42f));
-                float step = slitherSpeed * acceleration * Time.deltaTime;
+                float step = Mathf.Max(1f, slitherSpeed) * acceleration * dt;
                 AdvanceListAlongPath(currentWaypoints, fwd, step);
 
                 RenderCleanSnakeBody(currentWaypoints);
                 AlignHead(currentWaypoints);
 
                 Vector2 tail = currentWaypoints[currentWaypoints.Count - 1];
-                if (Mathf.Abs(tail.x) > 9.5f || Mathf.Abs(tail.y) > 11.5f)
-                {
+                if (Mathf.Abs(tail.x - exitCenterX) > exitHalfW || Mathf.Abs(tail.y - exitCenterY) > exitHalfH)
                     break;
-                }
+
                 yield return null;
             }
 
+            isExiting = false;
+            isMoving = false;
             if (GameManager.Instance != null)
                 GameManager.Instance.OnSnakeEscapeAnimationFinished(this);
             Destroy(gameObject);
@@ -374,15 +554,17 @@ public class SnakeController : MonoBehaviour
     {
         if (cachedImpactCircleSprite == null)
         {
-            int s = 64;
+            int s = 128;
             Texture2D t = new Texture2D(s, s, TextureFormat.RGBA32, false);
             t.filterMode = FilterMode.Bilinear;
+            t.wrapMode = TextureWrapMode.Clamp;
+            t.anisoLevel = 1;
             for (int y = 0; y < s; y++)
             {
                 for (int x = 0; x < s; x++)
                 {
-                    float d = Vector2.Distance(new Vector2(x, y), new Vector2(s * 0.5f, s * 0.5f));
-                    float a = Mathf.Clamp01((s * 0.45f - d) / 2.0f);
+                    float d = Vector2.Distance(new Vector2(x, y), new Vector2((s - 1) * 0.5f, (s - 1) * 0.5f));
+                    float a = Mathf.Clamp01((s * 0.45f - d) / 2.2f);
                     t.SetPixel(x, y, new Color(0.75f, 0.78f, 0.82f, a * 0.75f));
                 }
             }
@@ -433,17 +615,16 @@ public class SnakeController : MonoBehaviour
         }
     }
 
-    List<Vector2> LerpPointLists(List<Vector2> from, List<Vector2> to, float t)
+    void LerpPointListsInto(List<Vector2> from, List<Vector2> to, float t, List<Vector2> target)
     {
-        List<Vector2> res = new List<Vector2>();
+        target.Clear();
         int count = to.Count;
         for (int i = 0; i < count; i++)
         {
             Vector2 a = (i < from.Count) ? from[i] : from[from.Count - 1];
             Vector2 b = to[i];
-            res.Add(Vector2.Lerp(a, b, t));
+            target.Add(Vector2.Lerp(a, b, t));
         }
-        return res;
     }
 
     public void SetColor(Color c)
@@ -454,10 +635,11 @@ public class SnakeController : MonoBehaviour
 
     static Sprite GenerateOrganicViperHeadWithTongue()
     {
-        int w = 160, h = 240;
+        int w = 256, h = 384;
         Texture2D t = new Texture2D(w, h, TextureFormat.RGBA32, false);
         t.filterMode = FilterMode.Bilinear;
         t.wrapMode = TextureWrapMode.Clamp;
+        t.anisoLevel = 1;
 
         for (int y = 0; y < h; y++)
         {
@@ -478,7 +660,7 @@ public class SnakeController : MonoBehaviour
                     else
                         maxW = 0.72f * Mathf.Cos(((hy - 0.42f) / 0.58f) * Mathf.PI * 0.5f * 0.88f);
 
-                    alpha = Mathf.Clamp01((maxW - Mathf.Abs(nx)) / 0.035f);
+                    alpha = Mathf.Clamp01((maxW - Mathf.Abs(nx)) / 0.025f);
                 }
 
                 if (ny >= 0.60f && ny <= 0.96f)
@@ -486,13 +668,13 @@ public class SnakeController : MonoBehaviour
                     float ty = (ny - 0.60f) / 0.36f;
                     float tAlpha = 0f;
                     if (ty < 0.44f)
-                        tAlpha = Mathf.Clamp01((0.055f - Mathf.Abs(nx)) / 0.028f);
+                        tAlpha = Mathf.Clamp01((0.055f - Mathf.Abs(nx)) / 0.020f);
                     else
                     {
                         float fk = (ty - 0.44f) / 0.56f;
                         float center = fk * 0.28f;
                         float halfW = Mathf.Lerp(0.048f, 0.015f, fk);
-                        tAlpha = Mathf.Clamp01((halfW - Mathf.Abs(Mathf.Abs(nx) - center)) / 0.028f);
+                        tAlpha = Mathf.Clamp01((halfW - Mathf.Abs(Mathf.Abs(nx) - center)) / 0.020f);
                     }
                     alpha = Mathf.Max(alpha, tAlpha);
                 }
@@ -501,6 +683,6 @@ public class SnakeController : MonoBehaviour
             }
         }
         t.Apply();
-        return Sprite.Create(t, new Rect(0, 0, w, h), new Vector2(0.5f, 0.10f), 120f);
+        return Sprite.Create(t, new Rect(0, 0, w, h), new Vector2(0.5f, 0.10f), 192f);
     }
 }

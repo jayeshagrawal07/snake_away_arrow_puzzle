@@ -511,7 +511,15 @@ MonoBehaviour:
   pauseButton: {fileID: 0}
   winnerIconSprite: {fileID: -8222406987496834216, guid: d138caba164a52647b271c1c14571c70, type: 3}
   pauseAssetSprite: {fileID: 21300000, guid: 1d645eb297984b74b926cfc2e92f9622, type: 3}
-  hintIconSprite: {fileID: 21300000, guid: fe3e487c3c31d0c4bb26d7bbfe1cc889, type: 3}
+  settingsAssetSprite: {fileID: 21300000, guid: e84c03debcc5ae348b74abebed68596a, type: 3}
+  hintIconSprite: {fileID: 21300000, guid: 77e2193bbc5338845b650c82f0eaa444, type: 3}
+  gridGuideIconSprite: {fileID: 21300000, guid: 6471a0834e0167c4a80054b4d64e584b, type: 3}
+  eraserIconAssetSprite: {fileID: 21300000, guid: 44e46023af3417941bcf8e8b78a7da42, type: 3}
+  giftIconSprite: {fileID: 21300000, guid: a09eb010f1b98fd448d21efbd87b045b, type: 3}
+  userIconSprite: {fileID: 21300000, guid: 322e35fd9eaa92441800a1fbbd1516e7, type: 3}
+  coinIconSprite: {fileID: 21300000, guid: 61ea82a8bb152324dbbbab037c571311, type: 3}
+  homeIconSprite: {fileID: 21300000, guid: 3819d8e82baec1645aed7392ce54c540, type: 3}
+  dailyIconSprite: {fileID: 21300000, guid: 2e37556fa0458754dbb69b614d810a53, type: 3}
   currentSpacing: 0.45
 --- !u!1 &730847075 stripped
 GameObject:
