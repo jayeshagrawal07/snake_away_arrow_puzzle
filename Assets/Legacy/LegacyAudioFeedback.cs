@@ -1,16 +1,31 @@
 using UnityEngine;
 
+/// <summary>
+/// Synthesizes and plays UI and gameplay sound effects, restoring the 51de036 22050 Hz snake hiss.
+/// </summary>
 [RequireComponent(typeof(AudioSource))]
 public sealed class LegacyAudioFeedback : MonoBehaviour
 {
     private const int SampleRate = 44100;
+    private const int HissSampleRate = 22050;
+
+    private struct BiquadState
+    {
+        public float X1, X2, Y1, Y2;
+    }
+
     private AudioSource audioSource;
     private AudioSource hissAudioSource;
+
     private AudioClip buttonClip;
     private AudioClip blockedClip;
-    private AudioClip[] snakeHissClips;
+    private AudioClip escapeClip;
+    private AudioClip boosterClip;
+    private AudioClip eraseClip;
+    private AudioClip coinCollectClip;
     private AudioClip levelCompleteClip;
-    private int lastHissIndex = -1;
+    private AudioClip gameOverClip;
+
     private bool isEnabled = true;
 
     void Awake()
@@ -19,7 +34,7 @@ public sealed class LegacyAudioFeedback : MonoBehaviour
         audioSource.playOnAwake = false;
         audioSource.loop = false;
         audioSource.spatialBlend = 0f;
-        audioSource.volume = 0.24f;
+        audioSource.volume = 1f;
 
         hissAudioSource = gameObject.AddComponent<AudioSource>();
         hissAudioSource.playOnAwake = false;
@@ -27,15 +42,18 @@ public sealed class LegacyAudioFeedback : MonoBehaviour
         hissAudioSource.spatialBlend = 0f;
         hissAudioSource.volume = 1f;
 
-        buttonClip = CreateTone("UI button", new[] { 740f }, 0.045f);
-        blockedClip = CreateSoftMutedKnock("Blocked snake", 0.11f);
-        snakeHissClips = new[]
-        {
-            CreateHiss("Snake escape 1", 0.21f, 1701u, 0.72f),
-            CreateHiss("Snake escape 2", 0.20f, 3407u, 0.72f),
-            CreateHiss("Snake escape 3", 0.22f, 5113u, 0.72f)
-        };
-        levelCompleteClip = CreateTone("Level complete", new[] { 523f, 659f, 784f }, 0.34f);
+        buttonClip = CreateSoftClickClip("UI button", 0.028f);
+        blockedClip = CreateHiss51de036("Blocked snake", 0.2f, 1701u, 0.56f);
+        escapeClip = CreateHiss51de036("Snake escape", 0.34f, 9387u, 0.68f);
+        boosterClip = CreateChimeSequence(
+            "Booster use", new[] { 587.33f, 880.00f }, 0.22f, 0.085f, true);
+        eraseClip = CreateEraseWhooshClip("Snake erase", 0.17f);
+        coinCollectClip = CreateChimeSequence(
+            "Coin collect", new[] { 987.77f, 1318.51f }, 0.26f, 0.075f, true);
+        levelCompleteClip = CreateChimeSequence(
+            "Level complete", new[] { 523.25f, 659.25f, 783.99f, 1046.50f }, 0.56f, 0.095f, true);
+        gameOverClip = CreateChimeSequence(
+            "Game over", new[] { 392.00f, 329.63f, 261.63f }, 0.48f, 0.125f, false);
     }
 
     public void SetEnabled(bool enabled)
@@ -52,295 +70,95 @@ public sealed class LegacyAudioFeedback : MonoBehaviour
 
     public void PlayButton()
     {
-        Play(buttonClip);
+        PlayOneShotScaled(buttonClip, 0.30f, Random.Range(0.97f, 1.03f));
     }
 
     public void PlayBlocked()
     {
-        Play(blockedClip);
+        PlayOneShotScaled(blockedClip, 0.60f, 1f);
     }
 
     public void PlayEscape()
     {
-        if (!isEnabled || hissAudioSource == null || snakeHissClips == null || snakeHissClips.Length == 0)
+        if (!isEnabled || hissAudioSource == null || escapeClip == null)
             return;
 
-        int index = Random.Range(0, snakeHissClips.Length);
-        if (snakeHissClips.Length > 1 && index == lastHissIndex)
-            index = (index + Random.Range(1, snakeHissClips.Length)) % snakeHissClips.Length;
-        lastHissIndex = index;
-
-        AudioClip clip = snakeHissClips[index];
-        if (clip != null)
-        {
-            hissAudioSource.pitch = Random.Range(0.96f, 1.04f);
-            hissAudioSource.PlayOneShot(clip, 0.88f);
-        }
+        hissAudioSource.pitch = 1f;
+        hissAudioSource.PlayOneShot(escapeClip, 0.65f);
     }
 
-    private static AudioClip CreateSoftMutedKnock(string clipName, float duration)
+    public void PlayBooster()
     {
-        const int sampleRate = 44100;
-        int sampleCount = Mathf.Max(1, Mathf.RoundToInt(duration * sampleRate));
-        float[] samples = new float[sampleCount];
+        PlayOneShotScaled(boosterClip, 0.58f, 1f);
+    }
 
-        float primaryPhase = 0f;
-        float bodyPhase = 0f;
-        for (int i = 0; i < sampleCount; i++)
-        {
-            float t = i / (float)sampleRate;
-            float attack = Mathf.SmoothStep(0f, 1f, t / 0.0045f);
-            float tailFade = Mathf.SmoothStep(0f, 1f, Mathf.Clamp01((duration - t) / 0.015f));
-            float env = attack * Mathf.Exp(-t * 38f) * tailFade;
-            float bodyEnv = attack * Mathf.Exp(-t * 58f) * tailFade;
+    public void PlayErase()
+    {
+        PlayOneShotScaled(eraseClip, 0.68f, Random.Range(0.97f, 1.03f));
+    }
 
-            float sweep = 1f - Mathf.Exp(-t * 45f);
-            float primaryFreq = Mathf.Lerp(155f, 72f, sweep);
-            float bodyFreq = Mathf.Lerp(230f, 115f, sweep);
-            primaryPhase += 2f * Mathf.PI * primaryFreq / sampleRate;
-            bodyPhase += 2f * Mathf.PI * bodyFreq / sampleRate;
-
-            float wave = Mathf.Sin(primaryPhase) * env + 0.28f * Mathf.Sin(bodyPhase) * bodyEnv;
-            samples[i] = Mathf.Clamp(wave * 0.42f, -0.95f, 0.95f);
-        }
-
-        AudioClip clip = AudioClip.Create(clipName, sampleCount, 1, sampleRate, false);
-        clip.SetData(samples, 0);
-        return clip;
+    public void PlayCoinCollect()
+    {
+        PlayOneShotScaled(coinCollectClip, 0.62f, 1f);
     }
 
     public void PlayLevelComplete()
     {
-        Play(levelCompleteClip);
+        PlayOneShotScaled(levelCompleteClip, 0.72f, 1f);
+    }
+
+    public void PlayGameOver()
+    {
+        PlayOneShotScaled(gameOverClip, 0.64f, 1f);
     }
 
     void OnDestroy()
     {
         DestroyClip(buttonClip);
         DestroyClip(blockedClip);
-        if (snakeHissClips != null)
-        {
-            for (int i = 0; i < snakeHissClips.Length; i++)
-                DestroyClip(snakeHissClips[i]);
-        }
+        DestroyClip(escapeClip);
+        DestroyClip(boosterClip);
+        DestroyClip(eraseClip);
+        DestroyClip(coinCollectClip);
         DestroyClip(levelCompleteClip);
+        DestroyClip(gameOverClip);
     }
 
-    private void Play(AudioClip clip)
+    private void PlayOneShotScaled(AudioClip clip, float volume, float pitch)
     {
-        if (isEnabled && audioSource != null && clip != null)
-        {
-            audioSource.pitch = 1f;
-            audioSource.PlayOneShot(clip);
-        }
+        if (!isEnabled || audioSource == null || clip == null)
+            return;
+
+        audioSource.pitch = pitch;
+        audioSource.PlayOneShot(clip, volume);
     }
 
-    private static AudioClip CreateTone(string clipName, float[] notes, float duration)
+    private static float NextWhiteNoise(ref uint rng)
     {
-        int sampleCount = Mathf.CeilToInt(SampleRate * duration);
-        float[] samples = new float[sampleCount];
-        int samplesPerNote = Mathf.Max(1, sampleCount / notes.Length);
-        double phase = 0d;
-
-        for (int i = 0; i < sampleCount; i++)
-        {
-            int noteIndex = Mathf.Min(i / samplesPerNote, notes.Length - 1);
-            int noteSample = i - noteIndex * samplesPerNote;
-            int noteSampleCount = noteIndex == notes.Length - 1
-                ? sampleCount - noteIndex * samplesPerNote
-                : samplesPerNote;
-            float noteProgress = noteSample / (float)Mathf.Max(1, noteSampleCount);
-            float attack = Mathf.Clamp01(noteProgress * 18f);
-            float release = Mathf.Clamp01((1f - noteProgress) * 10f);
-            float envelope = attack * release;
-            float frequency = notes[noteIndex];
-            phase += 2d * Mathf.PI * frequency / SampleRate;
-
-            float fundamental = Mathf.Sin((float)phase);
-            float harmonic = Mathf.Sin((float)(phase * 2d)) * 0.22f;
-            float overtone = Mathf.Sin((float)(phase * 3d)) * 0.08f;
-            samples[i] = (fundamental + harmonic + overtone) * envelope * 0.34f;
-        }
-
-        AudioClip clip = AudioClip.Create(clipName, sampleCount, 1, SampleRate, false);
-        clip.SetData(samples, 0);
-        return clip;
+        rng ^= rng << 13;
+        rng ^= rng >> 17;
+        rng ^= rng << 5;
+        return ((rng >> 8) * (1f / 16777215f)) * 2f - 1f;
     }
 
-    private static AudioClip CreateRealisticSnakeHiss(string clipName, float duration, uint seed, float toneBias)
+    private static AudioClip CreateHiss51de036(string clipName, float duration, uint seed, float intensity)
     {
-        int sampleCount = Mathf.CeilToInt(SampleRate * duration);
-        float[] layerABuf = new float[sampleCount];
-        float[] layerBBuf = new float[sampleCount];
+        int sampleCount = Mathf.CeilToInt(HissSampleRate * duration);
         float[] samples = new float[sampleCount];
         uint randomState = seed != 0u ? seed : 9387u;
-
-        // Paul Kellet pink-noise state for smooth natural breath density
-        float pink0 = 0f, pink1 = 0f, pink2 = 0f;
-        // Layer A: dual-stage resonant band-pass filtered noise (4.6 - 6.8 kHz, Q ~ 2.4)
-        float a1X1 = 0f, a1X2 = 0f, a1Y1 = 0f, a1Y2 = 0f;
-        float a2X1 = 0f, a2X2 = 0f, a2Y1 = 0f, a2Y2 = 0f;
-        // Layer B: warm mid-band breath air (2.2 - 3.6 kHz, Q ~ 1.6)
-        float b1X1 = 0f, b1X2 = 0f, b1Y1 = 0f, b1Y2 = 0f;
-
-        float sumSqA = 0f;
-        float sumSqB = 0f;
-        float freqShiftA = toneBias * 260f;
-        float freqShiftB = toneBias * 180f;
-
-        for (int i = 0; i < sampleCount; i++)
-        {
-            randomState ^= randomState << 13;
-            randomState ^= randomState >> 17;
-            randomState ^= randomState << 5;
-            float white = ((randomState >> 8) * (1f / 16777215f)) * 2f - 1f;
-
-            pink0 = 0.99765f * pink0 + white * 0.0990460f;
-            pink1 = 0.96300f * pink1 + white * 0.2965164f;
-            pink2 = 0.57000f * pink2 + white * 1.0526913f;
-            float pink = (pink0 + pink1 + pink2 + white * 0.1848f) * 0.18f;
-
-            float hissSource = white * 0.72f + pink * 0.28f;
-            float breathSource = pink * 0.62f + white * 0.38f;
-
-            float t = i / (float)Mathf.Max(1, sampleCount - 1);
-
-            // Layer A sweep across 4.6 - 6.8 kHz (dual-stage Q ~ 2.4 suppresses 9+ kHz digital fizz)
-            float centerHzA = t < 0.28f
-                ? Mathf.Lerp(4750f, 6700f, Mathf.SmoothStep(0f, 1f, t / 0.28f))
-                : Mathf.Lerp(6700f, 4650f, (t - 0.28f) / 0.72f);
-            centerHzA = Mathf.Clamp(centerHzA + freqShiftA, 4600f, 6800f);
-
-            float stageA1 = StepBiquadBandPass(hissSource, centerHzA, 2.4f, ref a1X1, ref a1X2, ref a1Y1, ref a1Y2);
-            float stageA2 = StepBiquadBandPass(stageA1, centerHzA * 0.97f, 2.4f, ref a2X1, ref a2X2, ref a2Y1, ref a2Y2);
-
-            // Layer B warm 2.2 - 3.6 kHz breath-throat layer for clear mobile speaker presence
-            float centerHzB = Mathf.Clamp(
-                Mathf.Lerp(2350f, 3450f, Mathf.SmoothStep(0f, 1f, t * 0.85f)) + freqShiftB,
-                2200f, 3600f);
-            float layerB = StepBiquadBandPass(breathSource, centerHzB, 1.6f, ref b1X1, ref b1X2, ref b1Y1, ref b1Y2);
-
-            layerABuf[i] = stageA2;
-            layerBBuf[i] = layerB;
-            sumSqA += stageA2 * stageA2;
-            sumSqB += layerB * layerB;
-        }
-
-        float rmsA = Mathf.Sqrt(sumSqA / Mathf.Max(1, sampleCount));
-        float rmsB = Mathf.Sqrt(sumSqB / Mathf.Max(1, sampleCount));
-        float normA = rmsA > 1e-5f ? 1f / rmsA : 1f;
-        float normB = rmsB > 1e-5f ? 1f / rmsB : 1f;
-
-        const float attackSec = 0.014f;
-        const float sustainEndSec = 0.099f; // 14ms attack + 85ms sustain
-        float fadeSec = Mathf.Max(0.145f, duration - sustainEndSec); // ~161..221ms around 175ms taper
-        float maxAbs = 0f;
-
-        for (int i = 0; i < sampleCount; i++)
-        {
-            float sec = i / (float)SampleRate;
-            float env;
-            if (sec < attackSec)
-            {
-                env = Mathf.SmoothStep(0f, 1f, sec / attackSec);
-            }
-            else if (sec < sustainEndSec)
-            {
-                float sU = (sec - attackSec) / (sustainEndSec - attackSec);
-                env = Mathf.Lerp(1f, 0.90f, sU);
-            }
-            else
-            {
-                float tailU = Mathf.Clamp01((sec - sustainEndSec) / fadeSec);
-                env = 0.90f * Mathf.Pow(1f - tailU, 1.6f) * Mathf.SmoothStep(1f, 0f, Mathf.Pow(tailU, 2.4f));
-            }
-
-            // 26 Hz gentle breath flutter (~12% depth)
-            float flutter = 1f - 0.12f * (0.5f - 0.5f * Mathf.Cos(sec * Mathf.PI * 2f * 26f));
-
-            float aSample = layerABuf[i] * normA * 0.65f;
-            float bSample = layerBBuf[i] * normB * 0.35f;
-            float mixed = (aSample + bSample) * env * flutter;
-            samples[i] = mixed;
-
-            float absVal = Mathf.Abs(mixed);
-            if (absVal > maxAbs)
-                maxAbs = absVal;
-        }
-
-        // Peak-normalize cleanly to 0.88f with 2ms zero-click fades
-        float peakGain = maxAbs > 1e-5f ? 0.88f / maxAbs : 1f;
-        int edgeSamples = Mathf.Min(sampleCount / 4, Mathf.RoundToInt(SampleRate * 0.002f));
-        for (int i = 0; i < sampleCount; i++)
-            samples[i] *= peakGain;
-
-        for (int i = 0; i < edgeSamples; i++)
-        {
-            float w = i / (float)Mathf.Max(1, edgeSamples);
-            samples[i] *= w;
-            samples[sampleCount - 1 - i] *= w;
-        }
-
-        AudioClip clip = AudioClip.Create(clipName, sampleCount, 1, SampleRate, false);
-        clip.SetData(samples, 0);
-        return clip;
-    }
-
-    private static float StepBiquadBandPass(
-        float input,
-        float centerHz,
-        float q,
-        ref float x1,
-        ref float x2,
-        ref float y1,
-        ref float y2)
-    {
-        float omega = 2f * Mathf.PI * Mathf.Clamp(centerHz, 400f, SampleRate * 0.42f) / SampleRate;
-        float sinW = Mathf.Sin(omega);
-        float cosW = Mathf.Cos(omega);
-        float alpha = sinW / (2f * Mathf.Max(0.4f, q));
-        float a0Inv = 1f / (1f + alpha);
-
-        float b0 = alpha * a0Inv;
-        float b2 = -alpha * a0Inv;
-        float a1 = (-2f * cosW) * a0Inv;
-        float a2 = (1f - alpha) * a0Inv;
-
-        float y0 = b0 * input + b2 * x2 - a1 * y1 - a2 * y2;
-        x2 = x1;
-        x1 = input;
-        y2 = y1;
-        y1 = y0;
-        return y0;
-    }
-
-    private static AudioClip CreateHiss(string clipName, float duration, uint seed, float intensity)
-    {
-        int sampleCount = Mathf.CeilToInt(SampleRate * duration);
-        float[] samples = new float[sampleCount];
-        uint randomState = seed;
         float lowPassBody = 0f;
         float lowPassMid = 0f;
         float lowPassAir = 0f;
         float slowRoughness = 0f;
 
-        float rateScale = 22050f / SampleRate;
-        float bodyAlpha = 0.07f * rateScale;
-        float midAlpha = 0.38f * rateScale;
-        float airAlpha = 0.76f * rateScale;
-        float roughAlpha = 0.012f * rateScale;
-
         for (int i = 0; i < sampleCount; i++)
         {
-            randomState ^= randomState << 13;
-            randomState ^= randomState >> 17;
-            randomState ^= randomState << 5;
-            float noise = ((randomState >> 8) * (1f / 16777215f)) * 2f - 1f;
+            float noise = NextWhiteNoise(ref randomState);
 
-            lowPassBody += (noise - lowPassBody) * bodyAlpha;
-            lowPassMid += (noise - lowPassMid) * midAlpha;
-            lowPassAir += (noise - lowPassAir) * airAlpha;
-            slowRoughness += (noise - slowRoughness) * roughAlpha;
+            lowPassBody += (noise - lowPassBody) * 0.07f;
+            lowPassMid += (noise - lowPassMid) * 0.38f;
+            lowPassAir += (noise - lowPassAir) * 0.76f;
+            slowRoughness += (noise - slowRoughness) * 0.012f;
 
             float progress = i / (float)Mathf.Max(1, sampleCount - 1);
             float attack = Mathf.SmoothStep(0f, 1f, Mathf.Clamp01(progress * 9f));
@@ -353,6 +171,141 @@ public sealed class LegacyAudioFeedback : MonoBehaviour
             float rasp = noise - lowPassAir;
             float texture = body * 0.2f + airy * 0.66f + rasp * 0.14f + slowRoughness * 0.12f;
             samples[i] = texture * envelope * intensity;
+        }
+
+        AudioClip clip = AudioClip.Create(clipName, sampleCount, 1, HissSampleRate, false);
+        clip.SetData(samples, 0);
+        return clip;
+    }
+
+    private static AudioClip CreateSoftClickClip(string clipName, float duration)
+    {
+        int sampleCount = Mathf.Max(1, Mathf.RoundToInt(duration * SampleRate));
+        float[] samples = new float[sampleCount];
+
+        uint rng = 6131u;
+        BiquadState tickBp = default;
+        for (int i = 0; i < sampleCount; i++)
+        {
+            float t = i / (float)SampleRate;
+            float env = Mathf.SmoothStep(0f, 1f, Mathf.Clamp01(t / 0.0015f)) * Mathf.Exp(-t * 175f);
+            float body = Mathf.Sin(2f * Mathf.PI * 820f * t) * Mathf.Exp(-t * 190f);
+            float microClick = StepBiquadBandPass(NextWhiteNoise(ref rng), 2800f, 1.5f, ref tickBp);
+            samples[i] = (body * 0.55f + microClick * 0.65f) * env;
+        }
+
+        return FinalizeClip(clipName, samples, 0.80f, 0.0015f);
+    }
+
+    private static AudioClip CreateEraseWhooshClip(string clipName, float duration)
+    {
+        int sampleCount = Mathf.Max(1, Mathf.RoundToInt(duration * SampleRate));
+        float[] samples = new float[sampleCount];
+
+        uint rng = 4219u;
+        BiquadState bp = default;
+        double phase = 0d;
+
+        for (int i = 0; i < sampleCount; i++)
+        {
+            float t = i / (float)SampleRate;
+            float u = i / (float)Mathf.Max(1, sampleCount - 1);
+
+            float white = NextWhiteNoise(ref rng);
+            float puffFreq = Mathf.Lerp(1800f, 4400f, u);
+            float puff = StepBiquadBandPass(white, puffFreq, 1.8f, ref bp);
+            float puffEnv = Mathf.SmoothStep(0f, 1f, Mathf.Clamp01(u / 0.12f)) * Mathf.Exp(-u * 4.5f);
+
+            float sweepFreq = Mathf.Lerp(420f, 940f, Mathf.SmoothStep(0f, 1f, u));
+            phase += 2d * Mathf.PI * sweepFreq / SampleRate;
+            float popEnv = Mathf.SmoothStep(0f, 1f, Mathf.Clamp01(t / 0.005f)) * Mathf.Exp(-t * 18f);
+
+            samples[i] = Mathf.Sin((float)phase) * popEnv * 0.72f + puff * puffEnv * 0.32f;
+        }
+
+        return FinalizeClip(clipName, samples, 0.86f, 0.002f);
+    }
+
+    private static AudioClip CreateChimeSequence(
+        string clipName,
+        float[] noteFrequencies,
+        float totalDuration,
+        float noteStepSeconds,
+        bool brightShimmer)
+    {
+        int sampleCount = Mathf.Max(1, Mathf.RoundToInt(totalDuration * SampleRate));
+        float[] samples = new float[sampleCount];
+        float decayRate = brightShimmer ? 10.5f : 8.5f;
+
+        for (int n = 0; n < noteFrequencies.Length; n++)
+        {
+            float startSec = n * noteStepSeconds;
+            int startIdx = Mathf.RoundToInt(startSec * SampleRate);
+            if (startIdx >= sampleCount)
+                break;
+
+            float freq = noteFrequencies[n];
+            double phase = 0d;
+            for (int i = startIdx; i < sampleCount; i++)
+            {
+                float nt = (i - startIdx) / (float)SampleRate;
+                float attack = Mathf.SmoothStep(0f, 1f, Mathf.Clamp01(nt / 0.006f));
+                float env = attack * Mathf.Exp(-nt * decayRate);
+
+                phase += 2d * Mathf.PI * freq / SampleRate;
+                float fundamental = Mathf.Sin((float)phase);
+                float overtone2 = Mathf.Sin((float)(phase * 2d)) * (brightShimmer ? 0.24f : 0.14f);
+                float overtone3 = brightShimmer ? Mathf.Sin((float)(phase * 3d)) * 0.08f : 0f;
+
+                samples[i] += (fundamental + overtone2 + overtone3) * env * 0.48f;
+            }
+        }
+
+        return FinalizeClip(clipName, samples, 0.88f, 0.003f);
+    }
+
+    private static float StepBiquadBandPass(float input, float centerHz, float q, ref BiquadState st)
+    {
+        float omega = 2f * Mathf.PI * Mathf.Clamp(centerHz, 80f, SampleRate * 0.44f) / SampleRate;
+        float sinW = Mathf.Sin(omega);
+        float cosW = Mathf.Cos(omega);
+        float alpha = sinW / (2f * Mathf.Max(0.35f, q));
+        float a0Inv = 1f / (1f + alpha);
+
+        float b0 = alpha * a0Inv;
+        float b2 = -alpha * a0Inv;
+        float a1 = (-2f * cosW) * a0Inv;
+        float a2 = (1f - alpha) * a0Inv;
+
+        float y0 = b0 * input + b2 * st.X2 - a1 * st.Y1 - a2 * st.Y2;
+        st.X2 = st.X1;
+        st.X1 = input;
+        st.Y2 = st.Y1;
+        st.Y1 = y0;
+        return y0;
+    }
+
+    private static AudioClip FinalizeClip(string clipName, float[] samples, float targetPeak, float fadeSec)
+    {
+        int sampleCount = samples.Length;
+        float maxAbs = 0f;
+        for (int i = 0; i < sampleCount; i++)
+        {
+            float a = Mathf.Abs(samples[i]);
+            if (a > maxAbs)
+                maxAbs = a;
+        }
+
+        float gain = maxAbs > 1e-5f ? Mathf.Clamp(targetPeak / maxAbs, 0.05f, 12f) : 1f;
+        for (int i = 0; i < sampleCount; i++)
+            samples[i] = Mathf.Clamp(samples[i] * gain, -0.96f, 0.96f);
+
+        int fadeSamples = Mathf.Min(sampleCount / 4, Mathf.RoundToInt(SampleRate * fadeSec));
+        for (int i = 0; i < fadeSamples; i++)
+        {
+            float w = i / (float)Mathf.Max(1, fadeSamples);
+            samples[i] *= w;
+            samples[sampleCount - 1 - i] *= w;
         }
 
         AudioClip clip = AudioClip.Create(clipName, sampleCount, 1, SampleRate, false);

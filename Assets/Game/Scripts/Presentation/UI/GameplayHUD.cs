@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using TMPro;
 using UnityEngine;
 using UnityEngine.EventSystems;
+using UnityEngine.InputSystem.UI;
 using UnityEngine.UI;
 
 #pragma warning disable 0649
@@ -119,7 +120,7 @@ namespace SnakeEscape.Presentation
             // Ensure EventSystem
             if (FindAnyObjectByType<EventSystem>() == null)
             {
-                new GameObject("EventSystem", typeof(EventSystem), typeof(StandaloneInputModule));
+                new GameObject("EventSystem", typeof(EventSystem), typeof(InputSystemUIInputModule));
             }
 
             // Find or create Canvas

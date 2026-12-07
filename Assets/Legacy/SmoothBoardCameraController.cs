@@ -1,5 +1,7 @@
 using System;
 using UnityEngine;
+using UnityEngine.InputSystem;
+using UnityEngine.InputSystem.Controls;
 
 /// <summary>
 /// Arrow-puzzle smooth orthographic board camera controller:
@@ -193,16 +195,23 @@ public sealed class SmoothBoardCameraController
         float dt = Mathf.Clamp(unscaledDt, 0.0001f, 0.05f);
         float aspect = Mathf.Max(0.42f, cam.aspect);
         bool uiBlocked = isPointerOverUI != null && isPointerOverUI();
+        int activeTouchCount = GetActiveTouches(out TouchControl touch0, out TouchControl touch1);
+        ReadPrimaryPointerState(
+            out bool pointerDown,
+            out bool pointerHeld,
+            out bool pointerUp,
+            out Vector2 pointerScreenPos,
+            out float scrollWheelDelta);
 
         // 1. Two-finger pinch zoom anchored cleanly at finger midpoint
-        if (Input.touchCount >= 2)
+        if (activeTouchCount >= 2 && touch0 != null && touch1 != null)
         {
-            Touch t0 = Input.GetTouch(0);
-            Touch t1 = Input.GetTouch(1);
-            Vector2 p0 = t0.position;
-            Vector2 p1 = t1.position;
-            Vector2 prevP0 = p0 - t0.deltaPosition;
-            Vector2 prevP1 = p1 - t1.deltaPosition;
+            Vector2 p0 = touch0.position.ReadValue();
+            Vector2 p1 = touch1.position.ReadValue();
+            Vector2 d0 = touch0.press.wasPressedThisFrame ? Vector2.zero : touch0.delta.ReadValue();
+            Vector2 d1 = touch1.press.wasPressedThisFrame ? Vector2.zero : touch1.delta.ReadValue();
+            Vector2 prevP0 = p0 - d0;
+            Vector2 prevP1 = p1 - d1;
             float prevMag = (prevP0 - prevP1).magnitude;
             float currMag = (p0 - p1).magnitude;
             Vector2 midScreen = (p0 + p1) * 0.5f;
@@ -236,7 +245,7 @@ public sealed class SmoothBoardCameraController
 
             if (wasMultiTouchPinching)
             {
-                if (Input.touchCount == 0 && !Input.GetMouseButton(0))
+                if (activeTouchCount == 0 && !pointerHeld && !pointerUp)
                 {
                     wasMultiTouchPinching = false;
                     isDraggingBoard = false;
@@ -246,31 +255,39 @@ public sealed class SmoothBoardCameraController
             else
             {
                 // 2. Cursor-anchored mouse wheel zoom
-                float scroll = Input.GetAxis("Mouse ScrollWheel");
-                if (Mathf.Abs(scroll) > 0.0005f)
+                if (Mathf.Abs(scrollWheelDelta) > 0.0005f)
                 {
-                    Vector2 cursor = Input.mousePosition;
-                    Vector2 worldBefore = ScreenToWorldAtState(cursor, targetPos, targetOrtho, aspect);
-                    targetOrtho = Mathf.Clamp(targetOrtho * (1f - scroll * 0.85f), MinZoomOrtho, MaxZoomOrtho);
-                    Vector2 worldAfter = ScreenToWorldAtState(cursor, targetPos, targetOrtho, aspect);
+                    Vector2 worldBefore = ScreenToWorldAtState(pointerScreenPos, targetPos, targetOrtho, aspect);
+                    targetOrtho = Mathf.Clamp(targetOrtho * (1f - scrollWheelDelta * 0.85f), MinZoomOrtho, MaxZoomOrtho);
+                    Vector2 worldAfter = ScreenToWorldAtState(pointerScreenPos, targetPos, targetOrtho, aspect);
                     targetPos += (worldBefore - worldAfter);
                     targetPos = ClampPanTarget(targetPos, targetOrtho, aspect);
                     panVelocity = Vector2.zero;
                 }
 
                 // 3. Single-pointer pan / 14px tap discrimination
-                if (Input.GetMouseButtonDown(0))
+                if (pointerDown)
                 {
                     pointerStartedOverUI = uiBlocked;
                     pointerDownSeenForTap = !pointerStartedOverUI;
-                    pointerPressScreenPos = Input.mousePosition;
+                    pointerPressScreenPos = pointerScreenPos;
                     pointerLastScreenPos = pointerPressScreenPos;
                     isDraggingBoard = false;
                     panVelocity = Vector2.zero;
                 }
-                else if (Input.GetMouseButton(0) && !pointerStartedOverUI)
+
+                if (pointerUp)
                 {
-                    Vector2 currScreen = Input.mousePosition;
+                    bool movedTooFar = Vector2.Distance(pointerScreenPos, pointerPressScreenPos) >= TapDragThresholdPx;
+                    tapTriggered = pointerDownSeenForTap && !isDraggingBoard && !movedTooFar && !pointerStartedOverUI && !uiBlocked;
+                    tapScreenPos = pointerScreenPos;
+                    pointerDownSeenForTap = false;
+                    pointerStartedOverUI = false;
+                    isDraggingBoard = false;
+                }
+                else if (!pointerDown && pointerHeld && !pointerStartedOverUI)
+                {
+                    Vector2 currScreen = pointerScreenPos;
                     if (!isDraggingBoard && Vector2.Distance(currScreen, pointerPressScreenPos) >= TapDragThresholdPx)
                     {
                         isDraggingBoard = true;
@@ -315,19 +332,11 @@ public sealed class SmoothBoardCameraController
                         pointerLastScreenPos = currScreen;
                     }
                 }
-                else if (Input.GetMouseButtonUp(0))
-                {
-                    tapTriggered = pointerDownSeenForTap && !isDraggingBoard && !pointerStartedOverUI && !uiBlocked;
-                    tapScreenPos = Input.mousePosition;
-                    pointerDownSeenForTap = false;
-                    pointerStartedOverUI = false;
-                    isDraggingBoard = false;
-                }
             }
         }
 
         // 4. Release spring-back & inertial momentum glide when not actively gesturing
-        bool activelyGesturing = Input.touchCount >= 2 || isDraggingBoard;
+        bool activelyGesturing = activeTouchCount >= 2 || isDraggingBoard;
         if (!activelyGesturing)
         {
             targetOrtho = Mathf.Clamp(targetOrtho, MinZoomOrtho, MaxZoomOrtho);
@@ -372,6 +381,71 @@ public sealed class SmoothBoardCameraController
         isDraggingBoard = false;
         wasMultiTouchPinching = false;
         hasPrevPinchMid = false;
+    }
+
+    private static int GetActiveTouches(out TouchControl first, out TouchControl second)
+    {
+        first = null;
+        second = null;
+        Touchscreen ts = Touchscreen.current;
+        if (ts == null) return 0;
+
+        int count = 0;
+        var touches = ts.touches;
+        for (int i = 0; i < touches.Count; i++)
+        {
+            TouchControl touch = touches[i];
+            if (!touch.press.isPressed) continue;
+            if (count == 0) first = touch;
+            else if (count == 1) second = touch;
+            count++;
+        }
+        return count;
+    }
+
+    private static void ReadPrimaryPointerState(
+        out bool pressedDown,
+        out bool held,
+        out bool releasedUp,
+        out Vector2 screenPos,
+        out float scrollDelta)
+    {
+        pressedDown = false;
+        held = false;
+        releasedUp = false;
+        screenPos = Vector2.zero;
+        scrollDelta = 0f;
+
+        Mouse mouse = Mouse.current;
+        if (mouse != null)
+        {
+            scrollDelta = mouse.scroll.ReadValue().y / 1200f;
+            screenPos = mouse.position.ReadValue();
+        }
+
+        Touchscreen ts = Touchscreen.current;
+        if (ts != null)
+        {
+            TouchControl pt = ts.primaryTouch;
+            bool touchDown = pt.press.wasPressedThisFrame;
+            bool touchHeld = pt.press.isPressed;
+            bool touchUp = pt.press.wasReleasedThisFrame;
+            if (touchDown || touchHeld || touchUp)
+            {
+                pressedDown = touchDown;
+                held = touchHeld;
+                releasedUp = touchUp;
+                screenPos = pt.position.ReadValue();
+                return;
+            }
+        }
+
+        if (mouse != null)
+        {
+            pressedDown = mouse.leftButton.wasPressedThisFrame;
+            held = mouse.leftButton.isPressed;
+            releasedUp = mouse.leftButton.wasReleasedThisFrame;
+        }
     }
 
     private float ApplyElasticZoom(float rawOrtho)

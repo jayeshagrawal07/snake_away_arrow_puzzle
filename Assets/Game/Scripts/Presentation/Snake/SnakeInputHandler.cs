@@ -1,5 +1,6 @@
 using System;
 using UnityEngine;
+using UnityEngine.InputSystem;
 
 namespace SnakeEscape.Presentation
 {
@@ -30,11 +31,31 @@ namespace SnakeEscape.Presentation
             if (mainCamera == null) mainCamera = Camera.main;
             if (mainCamera == null) return;
 
-            if (Input.GetMouseButtonDown(0))
+            if (TryReadPrimaryPointerDown(out Vector2 screenPos))
             {
-                Vector2 worldPos = mainCamera.ScreenToWorldPoint(Input.mousePosition);
+                Vector2 worldPos = mainCamera.ScreenToWorldPoint(screenPos);
                 HandleTap(worldPos, boardView);
             }
+        }
+
+        private static bool TryReadPrimaryPointerDown(out Vector2 screenPos)
+        {
+            Touchscreen touchscreen = Touchscreen.current;
+            if (touchscreen != null && touchscreen.primaryTouch.press.wasPressedThisFrame)
+            {
+                screenPos = touchscreen.primaryTouch.position.ReadValue();
+                return true;
+            }
+
+            Mouse mouse = Mouse.current;
+            if (mouse != null && mouse.leftButton.wasPressedThisFrame)
+            {
+                screenPos = mouse.position.ReadValue();
+                return true;
+            }
+
+            screenPos = Vector2.zero;
+            return false;
         }
 
         private void HandleTap(Vector2 worldPos, BoardView boardView)

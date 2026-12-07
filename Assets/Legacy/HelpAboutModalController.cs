@@ -75,6 +75,7 @@ public sealed class HelpAboutModalController : MonoBehaviour
     private Sprite tipCardSprite;
     private Sprite closeGlyphSprite;
     private Sprite backGlyphSprite;
+    private Sprite forwardChevronSprite;
 
     private Sprite searchGlyphSprite;
 
@@ -172,6 +173,7 @@ public sealed class HelpAboutModalController : MonoBehaviour
         tipCardSprite = CreateCrispRoundedRectSprite(512, 56f);
         closeGlyphSprite = CreateCloseGlyphSprite(128);
         backGlyphSprite = CreateBackChevronSprite(128);
+        forwardChevronSprite = CreateForwardChevronSprite(128);
         searchGlyphSprite = CreateSearchMagnifierSprite(128);
     }
 
@@ -558,7 +560,7 @@ public sealed class HelpAboutModalController : MonoBehaviour
         RectTransform glyphRt = glyphObj.GetComponent<RectTransform>();
         glyphRt.anchorMin = new Vector2(0.5f, 0.5f);
         glyphRt.anchorMax = new Vector2(0.5f, 0.5f);
-        glyphRt.sizeDelta = new Vector2(30f, 30f);
+        glyphRt.sizeDelta = new Vector2(36f, 36f);
 
         leftBtnObj.GetComponent<Button>().onClick.AddListener(() =>
         {
@@ -898,17 +900,19 @@ public sealed class HelpAboutModalController : MonoBehaviour
         titleRt.offsetMin = new Vector2(4f, 10f);
         titleRt.offsetMax = new Vector2(-60f, -10f);
 
-        GameObject chevObj = new GameObject("Chevron", typeof(RectTransform));
+        GameObject chevObj = new GameObject("Chevron", typeof(RectTransform), typeof(Image));
         chevObj.transform.SetParent(rowObj.transform, false);
-        TextMeshProUGUI chevTmp = chevObj.AddComponent<TextMeshProUGUI>();
-        ConfigureTmpText(chevTmp, ">", 34f, FontStyles.Bold, TextChevronColor, TextAlignmentOptions.Center, false);
-        chevTmp.raycastTarget = false;
+        Image chevImg = chevObj.GetComponent<Image>();
+        chevImg.sprite = forwardChevronSprite;
+        chevImg.color = TextChevronColor;
+        chevImg.preserveAspect = true;
+        chevImg.raycastTarget = false;
         RectTransform chevRt = chevObj.GetComponent<RectTransform>();
         chevRt.anchorMin = new Vector2(1f, 0.5f);
         chevRt.anchorMax = new Vector2(1f, 0.5f);
         chevRt.pivot = new Vector2(1f, 0.5f);
-        chevRt.anchoredPosition = new Vector2(-4f, 0f);
-        chevRt.sizeDelta = new Vector2(40f, 48f);
+        chevRt.anchoredPosition = new Vector2(-6f, 0f);
+        chevRt.sizeDelta = new Vector2(28f, 28f);
 
         GameObject divObj = new GameObject($"Div_{article.id}", typeof(RectTransform), typeof(Image), typeof(LayoutElement));
         divObj.transform.SetParent(parent, false);
@@ -1353,11 +1357,45 @@ public sealed class HelpAboutModalController : MonoBehaviour
         ConfigureTexture(tex);
         Color[] pixels = new Color[size * size];
         float aa = 3.2f / size;
-        float stroke = 0.090f;
+        float stroke = 0.095f;
 
-        Vector2 top = new Vector2(0.24f, 0.52f);
-        Vector2 mid = new Vector2(-0.28f, 0f);
-        Vector2 bot = new Vector2(0.24f, -0.52f);
+        Vector2 tip = new Vector2(-0.56f, 0f);
+        Vector2 tail = new Vector2(0.56f, 0f);
+        Vector2 wingTop = new Vector2(-0.04f, 0.50f);
+        Vector2 wingBot = new Vector2(-0.04f, -0.50f);
+
+        for (int y = 0; y < size; y++)
+        {
+            float ny = (y / (float)(size - 1)) * 2f - 1f;
+            int rowOffset = y * size;
+            for (int x = 0; x < size; x++)
+            {
+                float nx = (x / (float)(size - 1)) * 2f - 1f;
+                Vector2 p = new Vector2(nx, ny);
+                float dist = Mathf.Min(
+                    DistToSegment(p, tip, tail),
+                    Mathf.Min(DistToSegment(p, tip, wingTop), DistToSegment(p, tip, wingBot)));
+                float alpha = Mathf.Clamp01((stroke - dist) / aa);
+                pixels[rowOffset + x] = alpha > 0f ? new Color(1f, 1f, 1f, alpha) : Color.clear;
+            }
+        }
+
+        tex.SetPixels(pixels);
+        tex.Apply(false);
+        return Sprite.Create(tex, new Rect(0, 0, size, size), new Vector2(0.5f, 0.5f), 100f);
+    }
+
+    private static Sprite CreateForwardChevronSprite(int size)
+    {
+        Texture2D tex = new Texture2D(size, size, TextureFormat.RGBA32, false);
+        ConfigureTexture(tex);
+        Color[] pixels = new Color[size * size];
+        float aa = 3.2f / size;
+        float stroke = 0.095f;
+
+        Vector2 top = new Vector2(-0.18f, 0.50f);
+        Vector2 mid = new Vector2(0.30f, 0f);
+        Vector2 bot = new Vector2(-0.18f, -0.50f);
 
         for (int y = 0; y < size; y++)
         {
