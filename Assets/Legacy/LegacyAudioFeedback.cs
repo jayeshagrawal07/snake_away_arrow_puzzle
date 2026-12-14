@@ -80,10 +80,15 @@ public sealed class LegacyAudioFeedback : MonoBehaviour
 
     public void PlayEscape()
     {
+        PlayEscape(1f);
+    }
+
+    public void PlayEscape(float pitch)
+    {
         if (!isEnabled || hissAudioSource == null || escapeClip == null)
             return;
 
-        hissAudioSource.pitch = 1f;
+        hissAudioSource.pitch = Mathf.Clamp(pitch, 0.85f, 1.35f);
         hissAudioSource.PlayOneShot(escapeClip, 0.65f);
     }
 

@@ -1,4 +1,5 @@
 using System;
+using SnakeEscape.Application;
 using TMPro;
 using UnityEngine;
 using UnityEngine.UI;
@@ -55,6 +56,7 @@ public sealed class GameplayBannerAdController : MonoBehaviour
 
     public event Action OnBannerClicked;
     public event Action<bool> OnBannerVisibilityChanged;
+    public event Action<AdImpressionRevenueData> OnBannerImpressionRevenue;
 
     public void Initialize(
         Transform canvasTr,
@@ -99,11 +101,17 @@ public sealed class GameplayBannerAdController : MonoBehaviour
 
     public void SetAdProvider(IBannerAdProvider provider, bool loadImmediately = true, bool hidePlaceholder = true)
     {
+        if (adProvider is IAdMediationRevenueSource prevRevSource)
+            prevRevSource.OnImpressionRevenue -= HandleProviderImpressionRevenue;
+
         if (adProvider != null && !ReferenceEquals(adProvider, provider))
             adProvider.DestroyBanner();
 
         adProvider = provider;
         hidePlaceholderWhenProviderActive = hidePlaceholder;
+
+        if (adProvider is IAdMediationRevenueSource nextRevSource)
+            nextRevSource.OnImpressionRevenue += HandleProviderImpressionRevenue;
 
         if (adProvider != null)
         {
@@ -115,6 +123,20 @@ public sealed class GameplayBannerAdController : MonoBehaviour
         {
             bannerRootObj.SetActive(isBannerVisible);
         }
+    }
+
+    private void HandleProviderImpressionRevenue(AdImpressionRevenueData ilrd)
+    {
+        var normalized = new AdImpressionRevenueData(
+            ilrd.MediationPlatform,
+            ilrd.WinningNetwork,
+            ilrd.AdUnitId,
+            string.IsNullOrEmpty(ilrd.Placement) ? AdPlacements.GameplayBanner : ilrd.Placement,
+            AdFormat.Banner,
+            ilrd.RevenueUsd,
+            ilrd.Currency,
+            ilrd.Precision);
+        OnBannerImpressionRevenue?.Invoke(normalized);
     }
 
     public void SetBannerVisible(bool visible)
@@ -361,6 +383,9 @@ public sealed class GameplayBannerAdController : MonoBehaviour
 
     private void OnDestroy()
     {
+        if (adProvider is IAdMediationRevenueSource revSource)
+            revSource.OnImpressionRevenue -= HandleProviderImpressionRevenue;
+
         if (adProvider != null)
         {
             adProvider.DestroyBanner();

@@ -96,6 +96,7 @@ public sealed class HelpAboutModalController : MonoBehaviour
     private Rect lastSafeArea;
 
     public bool IsOpen => modalRootObj != null && modalRootObj.activeSelf;
+    public event Action<string> OnArticleOpened;
 
     public void Initialize(
         Transform canvasTransform,
@@ -988,6 +989,8 @@ public sealed class HelpAboutModalController : MonoBehaviour
             LayoutRebuilder.ForceRebuildLayoutImmediate(detailContentRect);
         if (detailScrollRect != null)
             detailScrollRect.verticalNormalizedPosition = 1f;
+
+        OnArticleOpened?.Invoke(article.id);
     }
 
     private void RebuildDetailContent(HelpArticle article)

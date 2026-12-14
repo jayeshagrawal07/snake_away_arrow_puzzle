@@ -17,6 +17,8 @@ public class SnakeController : MonoBehaviour
     [HideInInspector] public bool isMoving = false;
     [HideInInspector] public bool isExiting = false;
     [HideInInspector] public bool isCleared = false;
+    [HideInInspector] public bool isGoldenPowerSnake = false;
+    [HideInInspector] public bool isHintHighlighted = false;
     [HideInInspector] public List<Vector2Int> gridCells = new List<Vector2Int>();
 
     private LineRenderer lr;
@@ -408,17 +410,36 @@ public class SnakeController : MonoBehaviour
     {
         if (isMoving || isExiting || isCleared) return;
         if (GameManager.Instance == null || GameManager.Instance.isPaused) return;
+        if (GameManager.Instance.IsGoldenChainExitInProgress) return;
         if (!GameManager.Instance.RegisterChallengeTap()) return;
-        StartCoroutine(ExecuteTapRoutine());
+        StartCoroutine(ExecuteTapRoutine(false, 1f));
     }
 
-    IEnumerator ExecuteTapRoutine()
+    public void TriggerForceChainExit(float audioPitch = 1f)
+    {
+        if (isMoving || isExiting || isCleared) return;
+        if (GameManager.Instance == null || GameManager.Instance.isPaused) return;
+        StartCoroutine(ExecuteTapRoutine(true, audioPitch));
+    }
+
+    public void SetGoldenAppearance(Color goldenColor)
+    {
+        isGoldenPowerSnake = true;
+        bodyColor = goldenColor;
+        SetColor(goldenColor);
+    }
+
+    IEnumerator ExecuteTapRoutine(bool ignoreBlockCheck, float escapeAudioPitch)
     {
         isMoving = true;
 
-        int freeCellsAhead;
-        MoveResult result = GameManager.Instance.EvaluateEscapeMove(this, out freeCellsAhead);
-        bool clear = result.IsValid;
+        int freeCellsAhead = 0;
+        bool clear = ignoreBlockCheck;
+        if (!clear)
+        {
+            MoveResult result = GameManager.Instance.EvaluateEscapeMove(this, out freeCellsAhead);
+            clear = result.IsValid;
+        }
 
         if (!clear)
         {
@@ -495,7 +516,7 @@ public class SnakeController : MonoBehaviour
             isExiting = true;
             isCleared = true;
             DisableColliders();
-            SetColor(exitBlueColor);
+            SetColor(isGoldenPowerSnake ? bodyColor : exitBlueColor);
 
             Vector2 fwd = GetWorldForwardDir();
             if (fwd.sqrMagnitude < 0.0001f)
@@ -505,7 +526,7 @@ public class SnakeController : MonoBehaviour
             if (GameManager.Instance != null)
             {
                 GameManager.Instance.TriggerHaptic(false);
-                GameManager.Instance.PlayEscapeSound();
+                GameManager.Instance.PlayEscapeSound(escapeAudioPitch);
                 GameManager.Instance.OnSnakeCleared(this);
                 GameManager.Instance.RevealDotsAlongSnake(baseWaypoints);
             }
@@ -629,6 +650,7 @@ public class SnakeController : MonoBehaviour
 
     public void SetColor(Color c)
     {
+        isHintHighlighted = (c == hintColor);
         if (lr != null) { lr.startColor = c; lr.endColor = c; }
         if (headRenderer != null) headRenderer.color = c;
     }

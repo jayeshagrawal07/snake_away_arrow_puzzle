@@ -7,8 +7,9 @@ using UnityEngine.EventSystems;
 using UnityEngine.InputSystem;
 using SnakeEscape.Domain;
 using SnakeEscape.Application;
+using SnakeEscape.Integrations;
 
-public class GameManager : MonoBehaviour
+public partial class GameManager : MonoBehaviour
 {
     private enum ChallengeMode
     {
@@ -71,6 +72,8 @@ public class GameManager : MonoBehaviour
     public Sprite coinIconSprite;
     public Sprite homeIconSprite;
     public Sprite dailyIconSprite;
+    public Sprite lynosLogoSprite;
+    public Sprite snakePuzzleLogoSprite;
 
     [HideInInspector] public float currentSpacing = 0.45f;
 
@@ -117,7 +120,7 @@ public class GameManager : MonoBehaviour
     private const string PrefZeroRunIndexKey = "Challenge_ZeroHearts_RunIndex";
     private const string PrefZeroLastPatternKey = "Challenge_ZeroHearts_LastPattern";
     private const string PrefHasCompletedFirstLaunchKey = "HasCompletedFirstLaunch";
-    private const int CURRENT_SAVE_SCHEMA_VERSION = 6;
+    private const int CURRENT_SAVE_SCHEMA_VERSION = 10;
     private const string PrefSaveSchemaVersionKey = "SaveSchemaVersion";
     private const string PrefHintsCountKey = "SnakePuzzle_Hints";
     private const string PrefGridsCountKey = "SnakePuzzle_Grids";
@@ -139,6 +142,7 @@ public class GameManager : MonoBehaviour
     private const string PrefDailyCompletedPrefix = "DailyChallenge_Completed_";
     private const string PrefDailyFreeClaimedPrefix = "DailyChallenge_FreeClaimed_";
     private const string PrefDailyRunIndexPrefix = "DailyChallenge_RunIndex_";
+    private const string PrefAnalyticsConsentKey = "SnakePuzzle_AnalyticsConsent";
     private const string CampaignLevelsResourcePath = "Levels/CampaignLevels";
 
     [System.Serializable]
@@ -208,6 +212,7 @@ public class GameManager : MonoBehaviour
     private sealed class SavedCampaignSnake
     {
         public List<int> coords = new List<int>();
+        public bool isGoldenPower;
     }
 
     [System.Serializable]
@@ -227,6 +232,7 @@ public class GameManager : MonoBehaviour
         public bool halfTimePopupShown;
         public bool isGridGuideActive;
         public bool isBoardGridVisible;
+        public bool goldenPowerConsumed;
         public int initialSnakeCount;
         public List<int> allBoardCoords = new List<int>();
         public List<SavedCampaignSnake> remainingSnakes = new List<SavedCampaignSnake>();
@@ -273,10 +279,14 @@ public class GameManager : MonoBehaviour
         public GameObject inProgressBadgeObj;
         public Image inProgressBadgeBg;
         public TextMeshProUGUI inProgressBadgeText;
+        public Image inProgressDotImg;
         public GameObject progressWrapObj;
         public Image progressFillImage;
         public TextMeshProUGUI progressCountText;
         public TextMeshProUGUI progressStatusText;
+        public GameObject milestoneTrackerObj;
+        public RectTransform milestoneTrackerRect;
+        public TextMeshProUGUI milestoneTrackerText;
         public TextMeshProUGUI dailyResetHintText;
         public Color accentTextColor;
     }
@@ -289,6 +299,7 @@ public class GameManager : MonoBehaviour
     private bool hasInMemoryCampaignSession = false;
     private int loadedCampaignLevel = -1;
     private bool isWinCelebrationActive = false;
+    private bool isStartupSplashActive = false;
     private PlayerSaveService playerSaveService;
     private LegacyAudioFeedback audioFeedback;
     private TextMeshProUGUI soundEffectsToggleBtnText;
@@ -316,9 +327,31 @@ public class GameManager : MonoBehaviour
     private bool isTimerActiveForCurrentRun = false;
     private bool isTimerRemovedForCurrentRun = false;
     private float timeRemaining = 0f;
-    private float totalTimerDuration = 180f;
+    private float totalTimerDuration = 0f;
     private float levelElapsedTime = 0f;
     private bool halfTimePopupShown = false;
+
+    static bool IsMainCampaignTimedLevel(int level) => level >= 11;
+
+    bool IsTimerAllowedForCurrentRun()
+    {
+        if (isChallengeMode)
+            return GetInitialChallengeTimerSeconds(activeChallengeMode) > 0f;
+        return IsMainCampaignTimedLevel(currentLevel);
+    }
+
+    void ClearUntimedTimerState()
+    {
+        totalTimerDuration = 0f;
+        timeRemaining = 0f;
+        isTimerActive = false;
+        isTimerActiveForCurrentRun = false;
+        isTimerRemovedForCurrentRun = false;
+        halfTimePopupShown = false;
+        if (timerPillObj != null) timerPillObj.SetActive(false);
+        if (halfTimeAdModalObj != null && halfTimeAdModalObj.activeSelf)
+            halfTimeAdModalObj.SetActive(false);
+    }
     private bool isGridGuideActiveThisLevel = false;
     private bool isBoardGridVisible;
     private bool isEraserSelectionActive;
@@ -327,9 +360,13 @@ public class GameManager : MonoBehaviour
     private GameObject timerPillObj;
     private TextMeshProUGUI timerText;
     private Image levelProgressFill;
+    private GameObject gameplayHudStripObj;
+    private RectTransform gameplayHudStripRect;
     private GameObject levelHeaderPillObj;
     private RectTransform levelHeaderPillRect;
+    private Image levelHeaderPillShadowImg;
     private Image levelHeaderPillBg;
+    private Image levelHeaderPillBorderImg;
     private HorizontalLayoutGroup levelHeaderOuterLayout;
     private GameObject difficultyBadgeObj;
     private RectTransform difficultyBadgeRect;
@@ -360,11 +397,16 @@ public class GameManager : MonoBehaviour
     private TextMeshProUGUI homePlayTitleText;
     private TextMeshProUGUI homePlayLevelText;
     private RectTransform homeTitleRect;
+    private TextMeshProUGUI homeTitleText;
+    private RectTransform homeLogoSquircleRect;
+    private RectTransform homeLogoSquircleClipRect;
+    private RectTransform homeLogoImageRect;
+    private Image homeLogoSquircleBgImage;
     private RectTransform homeChallengeCardRect;
+    private TextMeshProUGUI homeChallengeSubtitleText;
+    private GameObject homeChallengeLockBadgeObj;
     private RectTransform homeFriendsCardRect;
     private RectTransform homePlayShadowRect;
-    private GameObject homeRestartButtonObj;
-    private RectTransform homeRestartButtonRect;
     private TextMeshProUGUI homeMilestoneBadgeText;
     private TextMeshProUGUI homeLevelNavText;
     private TextMeshProUGUI modeSubtitleText;
@@ -399,7 +441,6 @@ public class GameManager : MonoBehaviour
     private TextMeshProUGUI dailyClaimButtonLabel;
     private GameObject dailySaturdayModalObj;
     private GameObject dailyRewardRevealedModalObj;
-    private Image dailyRewardModalIconBoxImage;
     private Image dailyRewardModalIconImage;
     private TextMeshProUGUI dailyRewardModalTitleText;
     private TextMeshProUGUI dailyRewardModalSubtitleText;
@@ -506,6 +547,7 @@ public class GameManager : MonoBehaviour
     private TextMeshProUGUI homeNoticeMessageText;
     private Image homeNoticeCoinImage;
     private GameObject settingsModalObj;
+    private Coroutine challengeUnlockDelayedPopupRoutine;
     private HelpAboutModalController helpAboutModalController;
     private GameObject challengeEntryModalObj;
     private GameObject multiplayerModalObj;
@@ -585,10 +627,22 @@ public class GameManager : MonoBehaviour
     private int lastWinBaseCoinsEarned;
     private bool winBaseCoinsGranted;
     private bool winDoubleCoinsClaimed;
+    private string pendingAnalyticsCampaignEntry = "fresh";
+    private string pendingAnalyticsChallengeEntry = "free_daily";
+    private int lastAnalyticsFailGeneration = -1;
+    private bool hasTrackedSessionStart = false;
+    private MonetizationBootstrap monetizationBootstrap;
+    private ChallengeOnboardingModals challengeOnboardingModals;
+    private ProStudioPopupModals proStudioPopupModals;
+    private GoldenPowerSnakeController goldenPowerController;
+    private bool goldenPowerConsumedThisRun = false;
+    private bool hasPendingMilestonePopup;
+    private int pendingMilestonePopupLevel;
+    private ChallengeMode pendingMilestonePopupMode;
+    private string lastChallengeWinRewardSummary = string.Empty;
 
     // Out of Lives / Level Failed UI References
     private FailReason currentFailReason = FailReason.OutOfLives;
-    private RectTransform failCardRect;
     private RectTransform failHeartPlateRect;
     private TextMeshProUGUI failCoinText;
     private TextMeshProUGUI failHeaderTitleText;
@@ -706,6 +760,10 @@ public class GameManager : MonoBehaviour
             homeIconSprite = FindSpriteByKeyword("home-button");
         if (dailyIconSprite == null)
             dailyIconSprite = FindSpriteByKeyword("calendar (1)");
+        if (lynosLogoSprite == null)
+            lynosLogoSprite = FindSpriteByKeyword("lynoslogo");
+        if (snakePuzzleLogoSprite == null)
+            snakePuzzleLogoSprite = FindSpriteByKeyword("snakepuzzlelogo");
     }
 
     Sprite FindSpriteByKeyword(string keyword)
@@ -736,6 +794,25 @@ public class GameManager : MonoBehaviour
         return null;
     }
 #endif
+
+    Sprite ResolveLogoSprite(Sprite serializedFallback, string resourceName)
+    {
+        Sprite resSprite = Resources.Load<Sprite>(resourceName);
+        if (resSprite != null)
+            return resSprite;
+
+        Texture2D tex = Resources.Load<Texture2D>(resourceName);
+        if (tex != null)
+        {
+            return Sprite.Create(
+                tex,
+                new Rect(0f, 0f, tex.width, tex.height),
+                new Vector2(0.5f, 0.5f),
+                100f);
+        }
+
+        return serializedFallback;
+    }
 
     void Awake()
     {
@@ -771,6 +848,7 @@ public class GameManager : MonoBehaviour
             PlayerPrefs.SetInt(PrefTutorialGridGrantedKey, 0);
             PlayerPrefs.SetInt(PrefTutorialCleanGrantedKey, 0);
             PlayerPrefs.Save();
+            ChallengeOnboardingModals.ResetOnboardingPrefsForSchemaMigration();
 
             currentLevel = 1;
             playerCoins = 0;
@@ -815,6 +893,7 @@ public class GameManager : MonoBehaviour
             PlayerPrefs.SetInt(PrefTutorialGridGrantedKey, 0);
             PlayerPrefs.SetInt(PrefTutorialCleanGrantedKey, 0);
             PlayerPrefs.Save();
+            ChallengeOnboardingModals.ResetOnboardingPrefsForSchemaMigration();
         }
 
         playerSaveService = new PlayerSaveService(new UnityPlayerSaveStore());
@@ -914,6 +993,7 @@ public class GameManager : MonoBehaviour
         isPaused = false;
         isChallengeMode = false;
         hasStartedCurrentCampaignSession = true;
+        pendingAnalyticsCampaignEntry = "new_game_clean";
         LoadLevel(1);
     }
 
@@ -921,7 +1001,41 @@ public class GameManager : MonoBehaviour
     {
         SetupCamera();
         AutoFixAndStyleCanvasUI();
+        InitializeAnalyticsRuntime();
+
+        isStartupSplashActive = true;
+        isPaused = true;
+        hasStartedCurrentCampaignSession = false;
+        RefreshGameplayBannerVisibility();
+
+        TMP_FontAsset splashFont = levelText != null ? levelText.font : TMP_Settings.defaultFontAsset;
+        CompanySplashController.Show(
+            lynosLogoSprite,
+            splashFont,
+            () =>
+            {
+                if (!ChallengeOnboardingModals.HasAcceptedPrivacyTerms() && challengeOnboardingModals != null)
+                {
+                    isPaused = true;
+                    hasStartedCurrentCampaignSession = false;
+                    challengeOnboardingModals.ShowWelcomePrivacyScreen(BeginPostConsentStartup);
+                }
+                else
+                {
+                    BeginPostConsentStartup();
+                }
+            },
+            () =>
+            {
+                isStartupSplashActive = false;
+                RefreshGameplayBannerVisibility();
+            });
+    }
+
+    void BeginPostConsentStartup()
+    {
         bool hasCompletedFirstLaunch = PlayerPrefs.GetInt(PrefHasCompletedFirstLaunchKey, 0) == 1;
+        TrackSessionStarted(!hasCompletedFirstLaunch);
         if (!hasCompletedFirstLaunch)
         {
             PlayerPrefs.SetInt(PrefHasCompletedFirstLaunchKey, 1);
@@ -930,6 +1044,7 @@ public class GameManager : MonoBehaviour
             isPaused = false;
             isChallengeMode = false;
             hasStartedCurrentCampaignSession = true;
+            pendingAnalyticsCampaignEntry = "first_launch";
             LoadLevel(1);
             RefreshGameplayBannerVisibility();
             return;
@@ -950,6 +1065,11 @@ public class GameManager : MonoBehaviour
     void OnApplicationQuit()
     {
         SaveUnfinishedActiveRunSnapshot();
+    }
+
+    void OnDestroy()
+    {
+        monetizationBootstrap?.Shutdown();
     }
 
     void LoadProgress(bool applySavedLevel = true)
@@ -1199,8 +1319,13 @@ public class GameManager : MonoBehaviour
 
     public void PlayEscapeSound()
     {
+        PlayEscapeSound(1f);
+    }
+
+    public void PlayEscapeSound(float pitch)
+    {
         if (audioFeedback != null)
-            audioFeedback.PlayEscape();
+            audioFeedback.PlayEscape(pitch);
     }
 
     public void PlayBoosterSound()
@@ -1229,9 +1354,319 @@ public class GameManager : MonoBehaviour
 
     void AddCoins(int amount)
     {
+        AddCoins(amount, EconomySources.Other);
+    }
+
+    void AddCoins(int amount, string source, string itemId = null)
+    {
         playerCoins = (int)System.Math.Min(int.MaxValue, (long)playerCoins + amount);
         SaveProgress();
         UpdateCoinAndHintUI();
+        if (amount > 0)
+        {
+            AnalyticsRuntime.Current.TrackResource(
+                AnalyticsResourceFlowType.Source,
+                "coins",
+                amount,
+                string.IsNullOrEmpty(source) ? EconomySources.Other : source,
+                string.IsNullOrEmpty(itemId) ? GetCurrentLevelOrModeAnalyticsId() : itemId,
+                playerCoins,
+                GetAnalyticsRunContext());
+        }
+    }
+
+    bool SpendCoins(int amount, string sink, string itemId = null)
+    {
+        if (amount <= 0 || playerCoins < amount)
+            return false;
+
+        playerCoins -= amount;
+        SaveProgress();
+        UpdateCoinAndHintUI();
+        AnalyticsRuntime.Current.TrackResource(
+            AnalyticsResourceFlowType.Sink,
+            "coins",
+            amount,
+            string.IsNullOrEmpty(sink) ? "unknown" : sink,
+            string.IsNullOrEmpty(itemId) ? GetCurrentLevelOrModeAnalyticsId() : itemId,
+            playerCoins,
+            GetAnalyticsRunContext());
+        return true;
+    }
+
+    public void SetRewardedAdProvider(IRewardedAdProvider provider)
+    {
+        AnalyticsRuntime.RewardedAdProvider = provider;
+    }
+
+    public void SetBannerAdProvider(IBannerAdProvider provider, bool loadImmediately = true, bool hidePlaceholder = true)
+    {
+        if (bannerAdController != null)
+            bannerAdController.SetAdProvider(provider, loadImmediately, hidePlaceholder);
+    }
+
+    public void SetAnalyticsConsent(bool granted, string regulation = "GDPR")
+    {
+        PlayerPrefs.SetInt(PrefAnalyticsConsentKey, granted ? 1 : 0);
+        PlayerPrefs.Save();
+        AnalyticsRuntime.Hub.SetConsent(granted, regulation);
+        monetizationBootstrap?.SyncConsent(granted);
+    }
+
+    public void OpenPrivacyConsentOptions(System.Action<bool, string> onCompleted = null)
+    {
+        if (monetizationBootstrap == null)
+        {
+            onCompleted?.Invoke(false, "Monetization bootstrap is not initialized.");
+            return;
+        }
+        monetizationBootstrap.ShowPrivacySettingsFlow(onCompleted);
+    }
+
+    public IAnalyticsService GetAnalyticsService()
+    {
+        return AnalyticsRuntime.Current;
+    }
+
+    void InitializeAnalyticsRuntime()
+    {
+        bool storedConsent = PlayerPrefs.GetInt(PrefAnalyticsConsentKey, 1) == 1;
+        AnalyticsRuntime.Hub.SetCommonContextProvider(BuildAnalyticsCommonContext);
+        if (monetizationBootstrap == null)
+            monetizationBootstrap = new MonetizationBootstrap();
+        monetizationBootstrap.Initialize(
+            this,
+            bannerAdController,
+            storedConsent,
+            granted =>
+            {
+                PlayerPrefs.SetInt(PrefAnalyticsConsentKey, granted ? 1 : 0);
+                PlayerPrefs.Save();
+                AnalyticsRuntime.Hub.SetConsent(granted, "CMP");
+            });
+    }
+
+    IReadOnlyDictionary<string, object> BuildAnalyticsCommonContext()
+    {
+        return new Dictionary<string, object>
+        {
+            { AnalyticsParams.AppVersion, UnityEngine.Application.version },
+            { AnalyticsParams.Platform, UnityEngine.Application.platform.ToString() },
+            { AnalyticsParams.CurrentLevel, currentLevel },
+            { AnalyticsParams.CoinBalance, playerCoins },
+            { AnalyticsParams.SoundEnabled, soundEffectsEnabled },
+            { AnalyticsParams.HapticsEnabled, hapticsEnabled },
+            { AnalyticsParams.Mode, isChallengeMode ? "challenge" : "campaign" },
+            { AnalyticsParams.IsChallenge, isChallengeMode }
+        };
+    }
+
+    string GetCurrentLevelOrModeAnalyticsId()
+    {
+        return isChallengeMode ? activeChallengeMode.ToString() : $"level_{currentLevel}";
+    }
+
+    Dictionary<string, object> GetAnalyticsRunContext()
+    {
+        var context = new Dictionary<string, object>
+        {
+            { AnalyticsParams.Mode, isChallengeMode ? "challenge" : "campaign" },
+            { AnalyticsParams.LevelNumber, currentLevel }
+        };
+        if (isChallengeMode)
+        {
+            context[AnalyticsParams.ChallengeMode] = activeChallengeMode.ToString();
+            context[AnalyticsParams.PatternIndex] = activeChallengePatternIndex;
+        }
+        return context;
+    }
+
+    void TrackSessionStarted(bool isFirstLaunch)
+    {
+        if (hasTrackedSessionStart)
+            return;
+
+        hasTrackedSessionStart = true;
+        AnalyticsRuntime.Current.TrackEvent(AnalyticsEvents.AppSessionStart, new Dictionary<string, object>
+        {
+            { AnalyticsParams.IsFirstLaunch, isFirstLaunch }
+        });
+    }
+
+    void TrackLevelStarted(string source, string entryMethod)
+    {
+        lastAnalyticsFailGeneration = -1;
+        Dictionary<string, object> extra = GetAnalyticsRunContext();
+        extra[AnalyticsParams.Source] = source ?? string.Empty;
+        extra[AnalyticsParams.EntryMethod] = entryMethod ?? string.Empty;
+        extra[AnalyticsParams.InitialSnakes] = initialSnakeCountInLevel;
+        extra[AnalyticsParams.IsTimed] = isTimerActiveForCurrentRun;
+
+        AnalyticsRuntime.Current.TrackProgression(
+            AnalyticsProgressionStatus.Start,
+            isChallengeMode ? "challenge" : "campaign",
+            GetCurrentLevelOrModeAnalyticsId(),
+            extra);
+    }
+
+    void TrackLevelCompleted(int coinsEarned, int heartsLeftAtWin, int maxHeartsAtWin, bool wasTimedAtWin, float recordedWinSeconds)
+    {
+        Dictionary<string, object> extra = GetAnalyticsRunContext();
+        extra[AnalyticsParams.DurationSec] = System.Math.Round(levelElapsedTime, 2);
+        extra[AnalyticsParams.TimeRemainingSec] = wasTimedAtWin ? System.Math.Round(recordedWinSeconds, 2) : 0d;
+        extra[AnalyticsParams.HeartsLeft] = heartsLeftAtWin;
+        extra[AnalyticsParams.HeartsLost] = Mathf.Max(0, maxHeartsAtWin - heartsLeftAtWin);
+        extra[AnalyticsParams.CoinsEarned] = coinsEarned;
+        extra[AnalyticsParams.TimerRemoved] = isTimerRemovedForCurrentRun;
+        extra[AnalyticsParams.InitialSnakes] = initialSnakeCountInLevel;
+
+        AnalyticsRuntime.Current.TrackProgression(
+            AnalyticsProgressionStatus.Complete,
+            isChallengeMode ? "challenge" : "campaign",
+            GetCurrentLevelOrModeAnalyticsId(),
+            extra);
+    }
+
+    void TrackLevelFailed(FailReason reason)
+    {
+        if (lastAnalyticsFailGeneration == levelGeneration)
+            return;
+
+        lastAnalyticsFailGeneration = levelGeneration;
+        int initialCount = Mathf.Max(1, initialSnakeCountInLevel);
+        int remainingCount = activeSnakes != null ? activeSnakes.Count : 0;
+        float clearedPct = Mathf.Clamp01((initialCount - remainingCount) / (float)initialCount) * 100f;
+
+        Dictionary<string, object> extra = GetAnalyticsRunContext();
+        extra[AnalyticsParams.FailReason] = reason.ToString();
+        extra[AnalyticsParams.SnakesRemaining] = remainingCount;
+        extra[AnalyticsParams.SnakesClearedPct] = System.Math.Round(clearedPct, 1);
+        extra[AnalyticsParams.ElapsedSec] = System.Math.Round(levelElapsedTime, 2);
+
+        AnalyticsRuntime.Current.TrackProgression(
+            AnalyticsProgressionStatus.Fail,
+            isChallengeMode ? "challenge" : "campaign",
+            GetCurrentLevelOrModeAnalyticsId(),
+            extra);
+    }
+
+    void TrackLevelRetry(string retrySource)
+    {
+        Dictionary<string, object> extra = GetAnalyticsRunContext();
+        extra[AnalyticsParams.EntryMethod] = retrySource ?? "unknown";
+
+        AnalyticsRuntime.Current.TrackProgression(
+            AnalyticsProgressionStatus.Retry,
+            isChallengeMode ? "challenge" : "campaign",
+            GetCurrentLevelOrModeAnalyticsId(),
+            extra);
+    }
+
+    void TrackBoosterUsed(string boosterType, bool wasFree)
+    {
+        Dictionary<string, object> extra = GetAnalyticsRunContext();
+        extra[AnalyticsParams.BoosterType] = boosterType ?? string.Empty;
+        extra[AnalyticsParams.LevelOrModeId] = GetCurrentLevelOrModeAnalyticsId();
+        extra[AnalyticsParams.WasFree] = wasFree;
+        AnalyticsRuntime.Current.TrackEvent(AnalyticsEvents.BoosterUsed, extra);
+    }
+
+    void TrackAdOfferOpened(string placement)
+    {
+        AnalyticsRuntime.Coordinator.NotifyOfferShown(placement, GetAnalyticsRunContext());
+    }
+
+    void TrackAdOfferDeclined(string placement)
+    {
+        AnalyticsRuntime.Coordinator.NotifyOfferDeclined(placement, GetAnalyticsRunContext());
+    }
+
+    void PlayRewardedAdForPlacement(string placement, System.Action onRewardGranted)
+    {
+        AnalyticsRuntime.Coordinator.ShowRewarded(
+            placement,
+            result =>
+            {
+                if (result.RewardGranted)
+                    onRewardGranted?.Invoke();
+            },
+            fallbackSimulator: (_, done) =>
+                PlaySimulatedVideoAd(() => done?.Invoke(RewardedAdShowResult.Succeeded(placement))),
+            context: GetAnalyticsRunContext());
+    }
+
+    void TrackTutorialStep(string stepId)
+    {
+        AnalyticsRuntime.Current.TrackEvent(AnalyticsEvents.TutorialStep, new Dictionary<string, object>
+        {
+            { AnalyticsParams.StepId, stepId ?? string.Empty },
+            { AnalyticsParams.LevelNumber, currentLevel }
+        });
+    }
+
+    void TrackSettingsToggled(string settingName, bool enabled)
+    {
+        AnalyticsRuntime.Current.TrackEvent(AnalyticsEvents.SettingsToggled, new Dictionary<string, object>
+        {
+            { AnalyticsParams.Setting, settingName ?? string.Empty },
+            { AnalyticsParams.Enabled, enabled }
+        });
+    }
+
+    void TrackHelpOpened(string entry, string articleId = null)
+    {
+        var extra = new Dictionary<string, object>
+        {
+            { AnalyticsParams.Entry, entry ?? string.Empty }
+        };
+        if (!string.IsNullOrEmpty(articleId))
+            extra[AnalyticsParams.ArticleId] = articleId;
+
+        AnalyticsRuntime.Current.TrackEvent(AnalyticsEvents.HelpOpened, extra);
+    }
+
+    void BindBannerAnalyticsEvents(GameplayBannerAdController controller)
+    {
+        if (controller == null)
+            return;
+
+        controller.OnBannerVisibilityChanged -= HandleBannerAnalyticsVisibilityChanged;
+        controller.OnBannerVisibilityChanged += HandleBannerAnalyticsVisibilityChanged;
+        controller.OnBannerClicked -= HandleBannerAnalyticsClicked;
+        controller.OnBannerClicked += HandleBannerAnalyticsClicked;
+        controller.OnBannerImpressionRevenue -= HandleBannerAnalyticsImpressionRevenue;
+        controller.OnBannerImpressionRevenue += HandleBannerAnalyticsImpressionRevenue;
+    }
+
+    void HandleBannerAnalyticsVisibilityChanged(bool visible)
+    {
+        if (!visible)
+            return;
+
+        AnalyticsRuntime.Current.TrackAdFunnel(
+            AdFunnelStage.BannerShown,
+            AdFormat.Banner,
+            AdPlacements.GameplayBanner,
+            GetAnalyticsRunContext());
+    }
+
+    void HandleBannerAnalyticsClicked()
+    {
+        AnalyticsRuntime.Current.TrackAdFunnel(
+            AdFunnelStage.BannerClicked,
+            AdFormat.Banner,
+            AdPlacements.GameplayBanner,
+            GetAnalyticsRunContext());
+    }
+
+    void HandleBannerAnalyticsImpressionRevenue(AdImpressionRevenueData ilrd)
+    {
+        AnalyticsRuntime.Current.TrackAdImpressionRevenue(ilrd);
+    }
+
+    void HandleHelpArticleOpened(string articleId)
+    {
+        TrackHelpOpened("article_detail", articleId);
     }
 
     void Update()
@@ -1240,6 +1675,8 @@ public class GameManager : MonoBehaviour
         RefreshGameplayBannerVisibility();
         UpdateHomeAnimations();
         UpdateTutorialVisuals();
+        if (goldenPowerController != null)
+            goldenPowerController.TickPulse(Time.unscaledTime, isPaused);
         if (levelProgressFill != null)
         {
             float clampedUnscaled = Mathf.Min(Time.unscaledDeltaTime, 0.05f);
@@ -1259,7 +1696,7 @@ public class GameManager : MonoBehaviour
             }
         }
 
-        if (winModalObj != null && winModalObj.activeInHierarchy)
+        if (proStudioPopupModals == null && winModalObj != null && winModalObj.activeInHierarchy)
         {
             float unscaledT = Time.unscaledTime;
             if (winCrestRect != null)
@@ -1338,12 +1775,17 @@ public class GameManager : MonoBehaviour
             levelElapsedTime += Time.deltaTime;
 
         // Point 9: 3-Minute Timer + 50% Timer Completed Ad Offer Popup
-        if (isTimerActive && activeSnakes.Count > 0 && !pendingVictoryReady && !isBoardIntroPlaying)
+        if (isTimerActive && !IsTimerAllowedForCurrentRun())
+        {
+            ClearUntimedTimerState();
+        }
+        else if (isTimerActive && activeSnakes.Count > 0 && !pendingVictoryReady && !isBoardIntroPlaying)
         {
             timeRemaining -= Time.deltaTime;
 
-            bool showHalfTimeOffer = !isChallengeMode || activeChallengeMode == ChallengeMode.Daily;
-            if (showHalfTimeOffer && !halfTimePopupShown && timeRemaining <= (totalTimerDuration * 0.5f) && timeRemaining > 2f)
+            bool showHalfTimeOffer = (!isChallengeMode && IsMainCampaignTimedLevel(currentLevel))
+                || (isChallengeMode && activeChallengeMode == ChallengeMode.Daily);
+            if (showHalfTimeOffer && totalTimerDuration > 0f && !halfTimePopupShown && timeRemaining <= (totalTimerDuration * 0.5f) && timeRemaining > 2f)
             {
                 halfTimePopupShown = true;
                 isPaused = true;
@@ -1351,6 +1793,7 @@ public class GameManager : MonoBehaviour
                 {
                     halfTimeAdModalObj.SetActive(true);
                     halfTimeAdModalObj.transform.SetAsLastSibling();
+                    TrackAdOfferOpened(AdPlacements.RemoveTimer);
                 }
                 return;
             }
@@ -1370,6 +1813,7 @@ public class GameManager : MonoBehaviour
                 }
                 currentFailReason = FailReason.TimeExpired;
                 UpdateTimerUI();
+                TrackLevelFailed(FailReason.TimeExpired);
                 StartCoroutine(ShowGameOverModalAfterDelay(levelGeneration));
                 return;
             }
@@ -1694,15 +2138,25 @@ public class GameManager : MonoBehaviour
 
         if (winnerIconSprite == null) winnerIconSprite = friendsTrophySprite;
 
-        // 1. Row 1 Center: Clean White Rounded Pill with Level Title + Inline Difficulty Badge
-        SetupTopLevelDifficultyHeaderPill(canvasObj.transform);
+        // 1. Row 1 Header Strip + Center Pill + Right Snake Count Pill
+        Transform topHudRowParent = SetupGameplayHudStrip(canvasObj.transform);
+        SetupTopLevelDifficultyHeaderPill(topHudRowParent);
 
-        // 2. Row 1 Right: Soft Mint Pill with Snake Icon + Remaining Count
+        // 2. Row 1 Right: Crisp White Pill with Snake Icon + Remaining Count
         if (snakeCountText != null)
         {
+            Transform rowParent = topHudRowParent != null ? topHudRowParent : canvasObj.transform;
+            snakeCountText.transform.SetParent(rowParent, false);
+            if (rowParent != canvasObj.transform)
+            {
+                Transform strayRootCount = canvasObj.transform.Find("CountBoxBG");
+                if (strayRootCount != null) Destroy(strayRootCount.gameObject);
+            }
             GameObject countBg = EnsureCardBackground(
-            snakeCountText.transform, canvasObj.transform, "CountBoxBG",
-            new Vector2(1f, 1f), new Vector2(-128f, -96f), new Vector2(168f, 84f), uiPillSprite, true);
+            snakeCountText.transform, rowParent, "CountBoxBG",
+            rowParent != canvasObj.transform ? new Vector2(1f, 0.5f) : new Vector2(1f, 1f),
+            rowParent != canvasObj.transform ? new Vector2(-128f, 0f) : new Vector2(-128f, -96f),
+            new Vector2(168f, 84f), uiPillSprite, true);
             snakeCountPill = countBg.transform;
 
             Transform iconTr = countBg.transform.Find("MiniSnakeIcon");
@@ -1714,20 +2168,9 @@ public class GameManager : MonoBehaviour
             iconImg.color = new Color(0.118f, 0.161f, 0.231f); // #1E293B
             iconImg.preserveAspect = true;
             iconImg.raycastTarget = false;
-            Image countBackground = countBg.GetComponent<Image>();
-            if (countBackground != null)
-            {
-                countBackground.color = Color.white; // #FFFFFF
-                countBackground.raycastTarget = false;
-            }
-            Outline countOutline = countBg.GetComponent<Outline>();
-            if (countOutline == null) countOutline = countBg.AddComponent<Outline>();
-            countOutline.effectColor = new Color(0.886f, 0.910f, 0.941f); // #E2E8F0
-            countOutline.effectDistance = new Vector2(1.5f, -1.5f);
-            Shadow countShadow = countBg.GetComponent<Shadow>();
-            if (countShadow == null) countShadow = countBg.AddComponent<Shadow>();
-            countShadow.effectColor = new Color(0.06f, 0.12f, 0.25f, 0.08f);
-            countShadow.effectDistance = new Vector2(0f, -6f);
+            ProStudioModalComponents.AttachLightHudPillLayers(
+                countBg.transform, 84f, false, out _, out _, out _);
+            iconObj.transform.SetAsLastSibling();
 
             RectTransform iconRt = iconObj.GetComponent<RectTransform>();
             iconRt.anchorMin = new Vector2(0.5f, 0.5f);
@@ -1737,6 +2180,7 @@ public class GameManager : MonoBehaviour
             iconRt.sizeDelta = new Vector2(36f, 36f);
 
             snakeCountText.transform.SetParent(countBg.transform, false);
+            snakeCountText.transform.SetAsLastSibling();
             RectTransform rt = snakeCountText.GetComponent<RectTransform>();
             rt.anchorMin = new Vector2(0.5f, 0.5f);
             rt.anchorMax = new Vector2(0.5f, 0.5f);
@@ -1755,7 +2199,7 @@ public class GameManager : MonoBehaviour
             rt.anchorMin = new Vector2(1f, 1f);
             rt.anchorMax = new Vector2(1f, 1f);
             rt.pivot = new Vector2(0.5f, 0.5f);
-            rt.anchoredPosition = new Vector2(-132f, -212f);
+            rt.anchoredPosition = new Vector2(-132f, -232f);
             rt.sizeDelta = new Vector2(184f, 52f);
 
             Image containerImg = heartsContainer.GetComponent<Image>();
@@ -1791,20 +2235,18 @@ public class GameManager : MonoBehaviour
             }
         }
 
-        // 5. Clean Top-Left Pause, Top-Right Settings & 3-Min Timer Pill
-        SetupGameplayHudStrip(canvasObj.transform);
-        SetupCleanGameplayHUD(canvasObj.transform);
+        // 5. Clean Top-Left Pause & 3-Min Timer Pill
+        Transform hudRowStrip = SetupGameplayHudStrip(canvasObj.transform);
+        SetupCleanGameplayHUD(canvasObj.transform, hudRowStrip);
         SetupLevelProgressBar(canvasObj.transform);
 
         // 6. Bottom Bar: Hint, grid visibility, and Grid Guide controls + active-play Banner Ad.
         SetupBottomHintAndGridGuideButtons(canvasObj.transform);
         SetupGameplayBannerAd(canvasObj.transform);
 
-        // 7. Build All Yellow-Sunburst Popups & Screens
+        // 7. Build All Unified Pro Studio Popups & Screens
         BuildPraiseAndConfettiUI(canvasObj.transform);
-        BuildPauseModal(canvasObj.transform);
-        BuildSettingsModal(canvasObj.transform);
-        BuildWinCelebrationModal(canvasObj.transform);
+        EnsureProStudioPopupModals(canvasObj.transform);
         BuildOutOfLivesModal(canvasObj.transform);
         BuildGetHintAdModal(canvasObj.transform);
         BuildGetGridGuideAdModal(canvasObj.transform);
@@ -1818,8 +2260,10 @@ public class GameManager : MonoBehaviour
         BuildDailyRewardsScreen(canvasObj.transform);
         BuildProfileScreen(canvasObj.transform);
         BuildGetFreeCoinsModal(canvasObj.transform);
-        BuildMultiplayerComingSoonModal(canvasObj.transform);
+        if (proStudioPopupModals != null)
+            multiplayerModalObj = proStudioPopupModals.MultiplayerRootObject;
         EnsureHelpAboutModalController(canvasObj.transform);
+        EnsureChallengeOnboardingModals(canvasObj.transform);
         BuildSimulatedAdOverlay(canvasObj.transform);
         RefreshFreeGiftPanel();
 
@@ -1851,10 +2295,40 @@ public class GameManager : MonoBehaviour
             button.onClick.AddListener(PlayButtonSound);
     }
 
-    void SetupGameplayHudStrip(Transform canvasTr)
+    Transform SetupGameplayHudStrip(Transform canvasTr)
     {
+        if (canvasTr == null) return null;
+        if (gameplayHudStripObj != null && gameplayHudStripRect != null && gameplayHudStripRect.parent == canvasTr)
+            return gameplayHudStripRect;
+
         Transform existing = canvasTr.Find("GameplayHudStrip");
-        if (existing != null) Destroy(existing.gameObject);
+        GameObject stripObj = existing != null
+            ? existing.gameObject
+            : new GameObject("GameplayHudStrip", typeof(RectTransform));
+        stripObj.transform.SetParent(canvasTr, false);
+        for (int i = stripObj.transform.childCount - 1; i >= 0; i--)
+            Destroy(stripObj.transform.GetChild(i).gameObject);
+
+        HorizontalLayoutGroup oldHlg = stripObj.GetComponent<HorizontalLayoutGroup>();
+        if (oldHlg != null) Destroy(oldHlg);
+        ContentSizeFitter oldFitter = stripObj.GetComponent<ContentSizeFitter>();
+        if (oldFitter != null) Destroy(oldFitter);
+
+        RectTransform stripRt = stripObj.GetComponent<RectTransform>();
+        stripRt.anchorMin = new Vector2(0f, 1f);
+        stripRt.anchorMax = new Vector2(1f, 1f);
+        stripRt.pivot = new Vector2(0.5f, 1f);
+        stripRt.anchoredPosition = new Vector2(0f, -44f);
+        stripRt.sizeDelta = new Vector2(0f, 104f);
+        stripRt.localRotation = Quaternion.identity;
+        stripRt.localScale = Vector3.one;
+
+        if (levelText != null && levelText.transform.parent == canvasTr)
+            stripObj.transform.SetSiblingIndex(Mathf.Min(levelText.transform.GetSiblingIndex(), canvasTr.childCount - 1));
+
+        gameplayHudStripObj = stripObj;
+        gameplayHudStripRect = stripRt;
+        return stripRt;
     }
 
     void UpdateResponsiveCanvasLayout()
@@ -1932,6 +2406,7 @@ public class GameManager : MonoBehaviour
         }
 
         UpdateHomeFeatureCardsLayout(scaleFactor, leftInset, rightInset, topInset);
+        UpdateHomeBrandingLayout(scaleFactor, leftInset, rightInset, topInset, bottomInset);
         UpdateDailyCalendarGridSizing();
         if (bannerAdController != null)
             bannerAdController.UpdateSafeAreaLayout(Screen.width / Mathf.Max(0.0001f, scaleFactor), leftInset, rightInset, bottomInset);
@@ -1940,6 +2415,102 @@ public class GameManager : MonoBehaviour
         lastLayoutScreenHeight = Screen.height;
         lastLayoutSafeArea = safeArea;
         lastLayoutScaleFactor = scaleFactor;
+    }
+
+    void RefreshHomeBrandingForCurrentSafeArea()
+    {
+        if (responsiveCanvas == null || responsiveCanvas.scaleFactor <= 0.0001f)
+            return;
+
+        Rect safeArea = Screen.safeArea;
+        if (safeArea.width <= 0f || safeArea.height <= 0f)
+            safeArea = new Rect(0f, 0f, Screen.width, Screen.height);
+
+        float sf = responsiveCanvas.scaleFactor;
+        UpdateHomeBrandingLayout(
+            sf,
+            safeArea.xMin / sf,
+            (Screen.width - safeArea.xMax) / sf,
+            (Screen.height - safeArea.yMax) / sf,
+            safeArea.yMin / sf);
+    }
+
+    void UpdateHomeBrandingLayout(
+        float scaleFactor,
+        float leftInset,
+        float rightInset,
+        float topInset,
+        float bottomInset)
+    {
+        if (homeTitleRect == null && homeLogoSquircleRect == null)
+            return;
+
+        float safeScale = Mathf.Max(0.0001f, scaleFactor);
+        float canvasWidth = Screen.width / safeScale;
+        float canvasHeight = Screen.height / safeScale;
+
+        float cardsBottomY = (canvasHeight * 0.5f) - (715f + topInset);
+        float playHalfH = HasResumableCampaignLevel() ? 74f : 77f;
+        float playTopY = -(canvasHeight * 0.5f) + (330f + playHalfH + bottomInset);
+
+        float availH = Mathf.Max(140f, cardsBottomY - playTopY);
+        float centerY = (cardsBottomY + playTopY) * 0.5f;
+        float centerBiasX = (leftInset - rightInset) * 0.5f;
+        float maxTextWidth = Mathf.Clamp(canvasWidth - leftInset - rightInset - 100f, 480f, 920f);
+
+        bool hasLogo = homeLogoSquircleRect != null && homeLogoSquircleRect.gameObject.activeSelf;
+        float titleHeight = Mathf.Clamp(availH * 0.16f, 82f, 118f);
+        float titleFontMax = Mathf.Clamp(titleHeight * 0.84f, 62f, 96f);
+
+        if (homeTitleText != null)
+        {
+            homeTitleText.enableAutoSizing = true;
+            homeTitleText.fontSizeMin = 48f;
+            homeTitleText.fontSizeMax = titleFontMax;
+            homeTitleText.fontSize = titleFontMax;
+        }
+
+        if (hasLogo)
+        {
+            float gap = Mathf.Clamp(availH * 0.045f, 12f, 34f);
+            float logoSize = Mathf.Clamp(availH * 0.42f, 130f, 240f);
+            if (logoSize + gap + titleHeight > availH - 16f)
+                logoSize = Mathf.Max(92f, availH - 16f - gap - titleHeight);
+
+            float totalStackH = logoSize + gap + titleHeight;
+            float logoCenterY = centerY + (totalStackH * 0.5f) - (logoSize * 0.5f);
+            float titleCenterY = centerY - (totalStackH * 0.5f) + (titleHeight * 0.5f);
+            float cornerPpu = Mathf.Clamp(44f / (logoSize * 0.22f), 0.75f, 1.8f);
+
+            homeLogoSquircleRect.anchoredPosition = new Vector2(centerBiasX, logoCenterY);
+            homeLogoSquircleRect.sizeDelta = new Vector2(logoSize, logoSize);
+
+            if (homeLogoSquircleBgImage != null)
+                homeLogoSquircleBgImage.pixelsPerUnitMultiplier = cornerPpu;
+            if (homeLogoSquircleClipRect != null)
+            {
+                Image clipImg = homeLogoSquircleClipRect.GetComponent<Image>();
+                if (clipImg != null)
+                    clipImg.pixelsPerUnitMultiplier = cornerPpu;
+            }
+            if (homeLogoImageRect != null)
+            {
+                float pad = Mathf.Round(logoSize * 0.075f);
+                homeLogoImageRect.offsetMin = new Vector2(pad, pad);
+                homeLogoImageRect.offsetMax = new Vector2(-pad, -pad);
+            }
+
+            if (homeTitleRect != null)
+            {
+                homeTitleRect.anchoredPosition = new Vector2(centerBiasX, titleCenterY);
+                homeTitleRect.sizeDelta = new Vector2(maxTextWidth, titleHeight);
+            }
+        }
+        else if (homeTitleRect != null)
+        {
+            homeTitleRect.anchoredPosition = new Vector2(centerBiasX, centerY);
+            homeTitleRect.sizeDelta = new Vector2(maxTextWidth, titleHeight);
+        }
     }
 
     void UpdateHomeFeatureCardsLayout(float scaleFactor, float leftInset, float rightInset, float topInset)
@@ -1981,7 +2552,10 @@ public class GameManager : MonoBehaviour
             if (child == null)
                 continue;
 
-            bool isHomeFeatureCard = child == homeChallengeCardRect || child == homeFriendsCardRect;
+            bool isHomeFeatureCard = child == homeChallengeCardRect
+                || child == homeFriendsCardRect
+                || child == homeLogoSquircleRect
+                || child == homeTitleRect;
             bool isManagedBannerDock = bannerAdController != null && child == bannerAdController.BannerRectTransform;
             bool fillsParent = child.anchorMin == Vector2.zero && child.anchorMax == Vector2.one;
             bool horizontalStretch = !Mathf.Approximately(child.anchorMin.x, child.anchorMax.x);
@@ -2004,48 +2578,50 @@ public class GameManager : MonoBehaviour
         }
     }
 
-    void SetupTopLevelDifficultyHeaderPill(Transform canvasTr)
+    void SetupTopLevelDifficultyHeaderPill(Transform hudParent)
     {
-        if (canvasTr == null) return;
+        if (hudParent == null) return;
 
         int siblingIdx = levelText != null ? levelText.transform.GetSiblingIndex() : -1;
-        if (levelText != null) levelText.transform.SetParent(canvasTr, false);
-        if (difficultyText != null) difficultyText.transform.SetParent(canvasTr, false);
+        if (levelText != null) levelText.transform.SetParent(hudParent, false);
+        if (difficultyText != null) difficultyText.transform.SetParent(hudParent, false);
 
-        Transform oldPill = canvasTr.Find("LevelHeaderPill");
+        Transform oldPill = hudParent.Find("LevelHeaderPill");
         if (oldPill != null) Destroy(oldPill.gameObject);
-        Transform oldDiffBg = canvasTr.Find("DiffBoxBG");
+        Transform oldDiffBg = hudParent.Find("DiffBoxBG");
         if (oldDiffBg != null) Destroy(oldDiffBg.gameObject);
+        if (hudParent.parent != null && hudParent.parent != hudParent)
+        {
+            Transform strayPill = hudParent.parent.Find("LevelHeaderPill");
+            if (strayPill != null) Destroy(strayPill.gameObject);
+            Transform strayDiff = hudParent.parent.Find("DiffBoxBG");
+            if (strayDiff != null) Destroy(strayDiff.gameObject);
+        }
 
         levelHeaderPillObj = new GameObject(
             "LevelHeaderPill",
             typeof(RectTransform),
-            typeof(Image),
             typeof(HorizontalLayoutGroup),
             typeof(ContentSizeFitter));
-        levelHeaderPillObj.transform.SetParent(canvasTr, false);
-        if (siblingIdx >= 0 && siblingIdx < canvasTr.childCount)
+        levelHeaderPillObj.transform.SetParent(hudParent, false);
+        if (siblingIdx >= 0 && siblingIdx < hudParent.childCount)
             levelHeaderPillObj.transform.SetSiblingIndex(siblingIdx);
 
         levelHeaderPillRect = levelHeaderPillObj.GetComponent<RectTransform>();
-        levelHeaderPillRect.anchorMin = new Vector2(0.5f, 1f);
-        levelHeaderPillRect.anchorMax = new Vector2(0.5f, 1f);
+        bool insideStrip = gameplayHudStripRect != null && hudParent == gameplayHudStripRect;
+        levelHeaderPillRect.anchorMin = insideStrip ? new Vector2(0.5f, 0.5f) : new Vector2(0.5f, 1f);
+        levelHeaderPillRect.anchorMax = insideStrip ? new Vector2(0.5f, 0.5f) : new Vector2(0.5f, 1f);
         levelHeaderPillRect.pivot = new Vector2(0.5f, 0.5f);
-        levelHeaderPillRect.anchoredPosition = new Vector2(0f, -96f);
+        levelHeaderPillRect.anchoredPosition = insideStrip ? Vector2.zero : new Vector2(0f, -96f);
         levelHeaderPillRect.localScale = Vector3.one;
 
-        levelHeaderPillBg = levelHeaderPillObj.GetComponent<Image>();
-        ApplyPillStyle(levelHeaderPillBg, uiPillSprite, 70f);
-        levelHeaderPillBg.color = Color.white; // #FFFFFF
-        levelHeaderPillBg.raycastTarget = false;
-
-        Outline outerOutline = levelHeaderPillObj.AddComponent<Outline>();
-        outerOutline.effectColor = new Color(0.910f, 0.929f, 0.953f); // #E8EDF3
-        outerOutline.effectDistance = new Vector2(1.5f, -1.5f);
-
-        Shadow outerShadow = levelHeaderPillObj.AddComponent<Shadow>();
-        outerShadow.effectColor = new Color(0.06f, 0.12f, 0.25f, 0.08f);
-        outerShadow.effectDistance = new Vector2(0f, -6f);
+        ProStudioModalComponents.AttachLightHudPillLayers(
+            levelHeaderPillObj.transform,
+            70f,
+            true,
+            out levelHeaderPillShadowImg,
+            out levelHeaderPillBg,
+            out levelHeaderPillBorderImg);
 
         levelHeaderOuterLayout = levelHeaderPillObj.GetComponent<HorizontalLayoutGroup>();
         levelHeaderOuterLayout.padding = new RectOffset(28, 18, 12, 12);
@@ -2075,9 +2651,16 @@ public class GameManager : MonoBehaviour
         DisableLegacyGraphicEffects(levelText.gameObject);
         StyleBoldTMP(levelText, 42f, new Color(0.043f, 0.071f, 0.129f)); // #0B1221
         levelText.alignment = TextAlignmentOptions.Midline;
+        levelText.textWrappingMode = TextWrappingModes.NoWrap;
         levelText.enableAutoSizing = false;
         levelText.margin = Vector4.zero;
         levelText.raycastTarget = false;
+        levelText.rectTransform.anchorMin = new Vector2(0.5f, 0.5f);
+        levelText.rectTransform.anchorMax = new Vector2(0.5f, 0.5f);
+        levelText.rectTransform.pivot = new Vector2(0.5f, 0.5f);
+        levelText.rectTransform.anchoredPosition = Vector2.zero;
+        levelText.rectTransform.localRotation = Quaternion.identity;
+        levelText.rectTransform.localScale = Vector3.one;
         LayoutElement levelLayoutElem = levelText.GetComponent<LayoutElement>();
         if (levelLayoutElem == null) levelLayoutElem = levelText.gameObject.AddComponent<LayoutElement>();
         levelLayoutElem.minHeight = 48f;
@@ -2131,9 +2714,16 @@ public class GameManager : MonoBehaviour
         StyleBoldTMP(difficultyText, 26f, new Color(0.310f, 0.275f, 0.898f)); // #4F46E5
         difficultyText.characterSpacing = 2f;
         difficultyText.alignment = TextAlignmentOptions.Midline;
+        difficultyText.textWrappingMode = TextWrappingModes.NoWrap;
         difficultyText.enableAutoSizing = false;
         difficultyText.margin = Vector4.zero;
         difficultyText.raycastTarget = false;
+        difficultyText.rectTransform.anchorMin = new Vector2(0.5f, 0.5f);
+        difficultyText.rectTransform.anchorMax = new Vector2(0.5f, 0.5f);
+        difficultyText.rectTransform.pivot = new Vector2(0.5f, 0.5f);
+        difficultyText.rectTransform.anchoredPosition = Vector2.zero;
+        difficultyText.rectTransform.localRotation = Quaternion.identity;
+        difficultyText.rectTransform.localScale = Vector3.one;
 
         int initialLevel = Mathf.Max(1, currentLevel);
         UpdateTopLevelDifficultyHeader(
@@ -2213,7 +2803,11 @@ public class GameManager : MonoBehaviour
         LayoutRebuilder.ForceRebuildLayoutImmediate(levelHeaderPillRect);
 
         float canvasW = 1080f;
-        if (responsiveCanvas != null)
+        if (gameplayHudStripRect != null && gameplayHudStripRect.rect.width > 100f)
+        {
+            canvasW = gameplayHudStripRect.rect.width;
+        }
+        else if (responsiveCanvas != null)
         {
             Rect canvasRect = ((RectTransform)responsiveCanvas.transform).rect;
             if (canvasRect.width > 100f)
@@ -2247,8 +2841,14 @@ public class GameManager : MonoBehaviour
             levelHeaderPillRect.localScale = new Vector3(scale, scale, 1f);
         }
 
-        if (levelHeaderPillBg != null && levelHeaderPillRect.rect.height > 8f)
-            ApplyPillStyle(levelHeaderPillBg, uiPillSprite, levelHeaderPillRect.rect.height);
+        if (levelHeaderPillRect.rect.height > 8f)
+        {
+            ProStudioModalComponents.SyncLightHudPillLayers(
+                levelHeaderPillShadowImg,
+                levelHeaderPillBg,
+                levelHeaderPillBorderImg,
+                levelHeaderPillRect.rect.height);
+        }
 
         if (difficultyBadgeObj != null
             && difficultyBadgeObj.activeSelf
@@ -2258,38 +2858,35 @@ public class GameManager : MonoBehaviour
         {
             ApplyPillStyle(difficultyBadgeBg, uiPillSprite, difficultyBadgeRect.rect.height);
         }
+
+        bool insideStrip = gameplayHudStripRect != null && levelHeaderPillRect.parent == gameplayHudStripRect;
+        levelHeaderPillRect.anchorMin = insideStrip ? new Vector2(0.5f, 0.5f) : new Vector2(0.5f, 1f);
+        levelHeaderPillRect.anchorMax = insideStrip ? new Vector2(0.5f, 0.5f) : new Vector2(0.5f, 1f);
+        levelHeaderPillRect.pivot = new Vector2(0.5f, 0.5f);
+        levelHeaderPillRect.anchoredPosition = insideStrip
+            ? Vector2.zero
+            : new Vector2(0f, levelHeaderPillRect.anchoredPosition.y);
     }
 
     void ApplyTopHudRoundedSquareButtonStyle(GameObject buttonObj, Image buttonImg)
     {
-        ApplyRoundedRectStyle(buttonImg, uiRoundedRectSprite, 2.0f);
-        buttonImg.color = Color.white; // #FFFFFF
-        buttonImg.raycastTarget = true;
-
-        Button btn = buttonObj.GetComponent<Button>();
-        if (btn != null)
-            btn.transition = Selectable.Transition.ColorTint;
-
-        Outline outline = buttonObj.GetComponent<Outline>();
-        if (outline == null) outline = buttonObj.AddComponent<Outline>();
-        outline.enabled = true;
-        outline.effectColor = new Color(0.886f, 0.910f, 0.941f); // #E2E8F0
-        outline.effectDistance = new Vector2(1.5f, -1.5f);
-
-        Shadow shadow = buttonObj.GetComponent<Shadow>();
-        if (shadow == null) shadow = buttonObj.AddComponent<Shadow>();
-        shadow.enabled = true;
-        shadow.effectColor = new Color(0.06f, 0.12f, 0.25f, 0.08f);
-        shadow.effectDistance = new Vector2(0f, -6f);
+        ProStudioModalComponents.ApplyLightHudSquareLayers(buttonObj, buttonImg, 24f);
     }
 
-    void SetupCleanGameplayHUD(Transform canvasTr)
+    void SetupCleanGameplayHUD(Transform canvasTr, Transform hudParent = null)
     {
-        Transform pauseTr = canvasTr.Find("PauseButton");
+        Transform pauseParent = hudParent != null ? hudParent : canvasTr;
+        if (pauseParent != canvasTr && canvasTr != null)
+        {
+            Transform strayPause = canvasTr.Find("PauseButton");
+            if (strayPause != null) Destroy(strayPause.gameObject);
+        }
+
+        Transform pauseTr = pauseParent.Find("PauseButton");
         GameObject pauseObj = pauseTr != null
             ? pauseTr.gameObject
             : new GameObject("PauseButton", typeof(RectTransform), typeof(Button), typeof(Image));
-        pauseObj.transform.SetParent(canvasTr, false);
+        pauseObj.transform.SetParent(pauseParent, false);
         for (int i = pauseObj.transform.childCount - 1; i >= 0; i--)
             Destroy(pauseObj.transform.GetChild(i).gameObject);
 
@@ -2314,10 +2911,11 @@ public class GameManager : MonoBehaviour
         pauseIconRect.sizeDelta = new Vector2(44f, 44f);
 
         RectTransform pauseRt = pauseObj.GetComponent<RectTransform>();
-        pauseRt.anchorMin = new Vector2(0f, 1f);
-        pauseRt.anchorMax = new Vector2(0f, 1f);
+        bool insideStrip = gameplayHudStripRect != null && pauseParent == gameplayHudStripRect;
+        pauseRt.anchorMin = insideStrip ? new Vector2(0f, 0.5f) : new Vector2(0f, 1f);
+        pauseRt.anchorMax = insideStrip ? new Vector2(0f, 0.5f) : new Vector2(0f, 1f);
         pauseRt.pivot = new Vector2(0.5f, 0.5f);
-        pauseRt.anchoredPosition = new Vector2(90f, -96f);
+        pauseRt.anchoredPosition = insideStrip ? new Vector2(90f, 0f) : new Vector2(90f, -96f);
         pauseRt.sizeDelta = new Vector2(92f, 92f);
 
         pauseButton.onClick.RemoveAllListeners();
@@ -2343,7 +2941,7 @@ public class GameManager : MonoBehaviour
         RectTransform tRt = timerPillObj.GetComponent<RectTransform>();
         tRt.anchorMin = new Vector2(0.5f, 1f);
         tRt.anchorMax = new Vector2(0.5f, 1f);
-        tRt.anchoredPosition = new Vector2(0f, -158f);
+        tRt.anchoredPosition = new Vector2(0f, -170f);
         tRt.sizeDelta = new Vector2(166f, 44f);
 
         GameObject tTxtObj = new GameObject("TimerText", typeof(RectTransform));
@@ -2368,6 +2966,7 @@ public class GameManager : MonoBehaviour
         clockRect.anchorMax = new Vector2(0.5f, 0.5f);
         clockRect.anchoredPosition = new Vector2(-50f, 0f);
         clockRect.sizeDelta = new Vector2(24f, 24f);
+        timerPillObj.SetActive(false);
     }
 
     // Builds the centered Hint, Eraser, and Grid Guide booster row.
@@ -2516,7 +3115,7 @@ public class GameManager : MonoBehaviour
         rootRect.anchorMin = new Vector2(0f, 1f);
         rootRect.anchorMax = new Vector2(1f, 1f);
         rootRect.pivot = new Vector2(0.5f, 0.5f);
-        rootRect.anchoredPosition = new Vector2(-102f, -212f);
+        rootRect.anchoredPosition = new Vector2(-102f, -232f);
         rootRect.sizeDelta = new Vector2(-292f, 18f);
 
         Image track = progressRoot.GetComponent<Image>();
@@ -2590,49 +3189,6 @@ public class GameManager : MonoBehaviour
         int secs = totalSecs % 60;
         string minStr = mins < 60 ? TwoDigitStrings[mins] : mins.ToString();
         timerText.text = minStr + ":" + TwoDigitStrings[secs];
-    }
-
-    // Helper: Creates a Yellow & Light-Yellow Sunburst Popup Card (Point 11!)
-    GameObject CreateYellowSunburstModalCard(Transform parent, string name, Vector2 size)
-    {
-        GameObject card = new GameObject(name, typeof(RectTransform), typeof(Image), typeof(Mask), typeof(Shadow));
-        card.transform.SetParent(parent, false);
-        Image img = card.GetComponent<Image>();
-        ApplyRoundedRectStyle(img, uiRoundedRectSprite, 1.15f);
-        img.color = Color.white;
-        card.GetComponent<Mask>().showMaskGraphic = true;
-
-        Shadow sh = card.GetComponent<Shadow>();
-        sh.effectColor = new Color(0.06f, 0.12f, 0.25f, 0.18f);
-        sh.effectDistance = new Vector2(0f, -12f);
-
-        RectTransform rt = card.GetComponent<RectTransform>();
-        rt.anchoredPosition = Vector2.zero;
-        rt.sizeDelta = size;
-
-        GameObject sunburstBg = new GameObject("SunburstBackground", typeof(RectTransform), typeof(Image));
-        sunburstBg.transform.SetParent(card.transform, false);
-        Image sbImg = sunburstBg.GetComponent<Image>();
-        sbImg.sprite = yellowSunburstCardSprite;
-        sbImg.color = Color.white;
-        sbImg.raycastTarget = false;
-        RectTransform sbRt = sunburstBg.GetComponent<RectTransform>();
-        sbRt.anchorMin = Vector2.zero;
-        sbRt.anchorMax = Vector2.one;
-        sbRt.sizeDelta = Vector2.zero;
-
-        // Add subtle rotating sunburst rays inside the card
-        GameObject rays = new GameObject("SunburstRays", typeof(RectTransform), typeof(Image));
-        rays.transform.SetParent(card.transform, false);
-        Image rImg = rays.GetComponent<Image>();
-        rImg.sprite = sunburstRaysOverlaySprite;
-        rImg.color = new Color(0.80f, 0.90f, 1f, 0.22f);
-        rImg.raycastTarget = false;
-        RectTransform rRt = rays.GetComponent<RectTransform>();
-        rRt.sizeDelta = new Vector2(size.x * 0.92f, size.x * 0.92f);
-        activeSunburstRays.Add(rRt);
-
-        return card;
     }
 
     void BuildPraiseAndConfettiUI(Transform canvasTr)
@@ -2955,224 +3511,61 @@ public class GameManager : MonoBehaviour
         return null;
     }
 
-    void BuildPauseModal(Transform canvasTr)
-    {
-        Transform existing = canvasTr.Find("PauseModal");
-        if (existing != null) Destroy(existing.gameObject);
-
-        pauseModalObj = new GameObject("PauseModal", typeof(RectTransform), typeof(Image));
-        pauseModalObj.transform.SetParent(canvasTr, false);
-        EnsureRedSunburstBackdrop(pauseModalObj);
-
-        GameObject card = CreateYellowSunburstModalCard(pauseModalObj.transform, "PauseCard", new Vector2(820f, 760f));
-
-        GameObject tObj = new GameObject("Title");
-        tObj.transform.SetParent(card.transform, false);
-        TextMeshProUGUI tt = tObj.AddComponent<TextMeshProUGUI>();
-        tt.text = "Game Paused";
-        StyleBoldTMP(tt, 56f, new Color(0.12f, 0.07f, 0.02f));
-        RectTransform tRt = tObj.GetComponent<RectTransform>();
-        tRt.anchoredPosition = new Vector2(0f, 270f);
-        tRt.sizeDelta = new Vector2(680f, 85f);
-
-        GameObject contBtn = CreatePillButton(card.transform, "ContinueBtn", "Continue", new Color(0.14f, 0.52f, 0.98f), Color.white, new Vector2(0f, 120f), new Vector2(660f, 118f), 42f, false);
-        contBtn.GetComponent<Button>().onClick.AddListener(() => { TriggerHaptic(false); TogglePause(); });
-
-        GameObject restBtn = CreatePillButton(card.transform, "RestartBtn", "Restart Game", Color.white, new Color(0.14f, 0.52f, 0.98f), new Vector2(0f, -20f), new Vector2(660f, 118f), 40f, false);
-        restBtn.GetComponent<Button>().onClick.AddListener(() =>
-        {
-            TriggerHaptic(false);
-            TogglePause();
-            if (isChallengeMode)
-            {
-                RestartCurrentChallengeSameBoard();
-            }
-            else
-            {
-                ClearUnfinishedCampaignSnapshot();
-                hasStartedCurrentCampaignSession = true;
-                LoadLevel(currentLevel);
-            }
-        });
-
-        GameObject pauseSettingsBtn = CreatePillButton(card.transform, "PauseSettingsBtn", "Settings & Sound", new Color(0.945f, 0.961f, 0.976f), new Color(0.118f, 0.161f, 0.231f), new Vector2(0f, -155f), new Vector2(660f, 108f), 34f, false);
-        pauseSettingsBtn.GetComponent<Button>().onClick.AddListener(() =>
-        {
-            TriggerHaptic(false);
-            pauseModalObj.SetActive(false);
-            OpenSettingsModal();
-        });
-
-        GameObject homeBtn = CreateBorderlessTextButton(card.transform, "HomeBtn", "Main Menu", new Color(0.16f, 0.10f, 0.02f), new Vector2(0f, -285f), new Vector2(420f, 80f), 42f);
-        homeBtn.GetComponent<Button>().onClick.AddListener(() =>
-        {
-            TriggerHaptic(false);
-            SaveUnfinishedActiveRunSnapshot();
-            isPaused = false;
-            pauseModalObj.SetActive(false);
-            OpenHomeScreen();
-        });
-
-        pauseModalObj.SetActive(false);
-    }
-
-    GameObject CreateRedSunburstModalOverlay(Transform canvasTr, string modalName, Vector2 sunburstOffset)
-    {
-        Transform existing = canvasTr.Find(modalName);
-        if (existing != null) Destroy(existing.gameObject);
-
-        GameObject modal = new GameObject(
-            modalName, typeof(RectTransform), typeof(Image), typeof(CanvasGroup));
-        modal.transform.SetParent(canvasTr, false);
-        EnsureRedSunburstBackdrop(modal, sunburstOffset);
-
-        return modal;
-    }
-
-    void EnsureRedSunburstBackdrop(GameObject modalOverlayRoot, Vector2 sunburstOffset = default)
-    {
-        if (modalOverlayRoot == null) return;
-
-        Image bg = modalOverlayRoot.GetComponent<Image>();
-        if (bg == null) bg = modalOverlayRoot.AddComponent<Image>();
-        bg.sprite = null;
-        bg.color = new Color(0.01f, 0.03f, 0.09f, 0.62f);
-        bg.raycastTarget = true;
-
-        RectTransform rt = modalOverlayRoot.GetComponent<RectTransform>();
-        if (rt != null)
-        {
-            rt.anchorMin = Vector2.zero;
-            rt.anchorMax = Vector2.one;
-            rt.offsetMin = Vector2.zero;
-            rt.offsetMax = Vector2.zero;
-        }
-
-        if (winRadialSunburstSprite == null)
-            winRadialSunburstSprite = CreateRadialSunburstRaysSprite(512, 18);
-
-        Transform existingRays = modalOverlayRoot.transform.Find("OuterSunburstRays");
-        GameObject outerRaysObj = existingRays != null
-            ? existingRays.gameObject
-            : new GameObject("OuterSunburstRays", typeof(RectTransform), typeof(Image));
-        outerRaysObj.transform.SetParent(modalOverlayRoot.transform, false);
-        outerRaysObj.transform.SetSiblingIndex(0);
-
-        Image outerRaysImg = outerRaysObj.GetComponent<Image>();
-        outerRaysImg.sprite = winRadialSunburstSprite;
-        outerRaysImg.color = new Color(1f, 0.37f, 0.38f, 0.22f);
-        outerRaysImg.raycastTarget = false;
-
-        RectTransform outerRaysRt = outerRaysObj.GetComponent<RectTransform>();
-        outerRaysRt.anchorMin = new Vector2(0.5f, 0.5f);
-        outerRaysRt.anchorMax = new Vector2(0.5f, 0.5f);
-        outerRaysRt.anchoredPosition = sunburstOffset;
-        outerRaysRt.sizeDelta = new Vector2(2100f, 2100f);
-
-        if (!activeSunburstRays.Contains(outerRaysRt))
-            activeSunburstRays.Add(outerRaysRt);
-    }
-
-    GameObject CreateCleanWhiteModalCardWithShadow(Transform parent, string cardName, Vector2 size)
-    {
-        GameObject card = new GameObject(
-            cardName, typeof(RectTransform), typeof(Image), typeof(Shadow), typeof(Outline));
-        card.transform.SetParent(parent, false);
-        Image cardImg = card.GetComponent<Image>();
-        ApplyRoundedRectStyle(cardImg, uiRoundedRectSprite, 1.15f);
-        cardImg.color = Color.white;
-        Outline cardOutline = card.GetComponent<Outline>();
-        cardOutline.effectColor = new Color(0.886f, 0.910f, 0.941f, 0.75f);
-        cardOutline.effectDistance = new Vector2(1.5f, -1.5f);
-        Shadow cardShadow = card.GetComponent<Shadow>();
-        cardShadow.effectColor = new Color(0.008f, 0.024f, 0.090f, 0.36f);
-        cardShadow.effectDistance = new Vector2(0f, -18f);
-        RectTransform cardRt = card.GetComponent<RectTransform>();
-        cardRt.anchorMin = new Vector2(0.5f, 0.5f);
-        cardRt.anchorMax = new Vector2(0.5f, 0.5f);
-        cardRt.anchoredPosition = Vector2.zero;
-        cardRt.sizeDelta = size;
-        return card;
-    }
-
-    void BuildSettingsModal(Transform canvasTr)
-    {
-        settingsModalObj = CreateRedSunburstModalOverlay(canvasTr, "SettingsModal", Vector2.zero);
-
-        GameObject card = CreateCleanWhiteModalCardWithShadow(
-            settingsModalObj.transform, "SettingsCard", new Vector2(820f, 760f));
-
-        GameObject tObj = new GameObject("Title", typeof(RectTransform));
-        tObj.transform.SetParent(card.transform, false);
-        TextMeshProUGUI tt = tObj.AddComponent<TextMeshProUGUI>();
-        tt.text = "Settings";
-        StyleBoldTMP(tt, 56f, new Color(0.118f, 0.161f, 0.231f)); // #1E293B
-        RectTransform tRt = tObj.GetComponent<RectTransform>();
-        tRt.anchoredPosition = new Vector2(0f, 285f);
-        tRt.sizeDelta = new Vector2(680f, 85f);
-
-        GameObject soundBtn = CreatePillButton(card.transform, "SoundEffectsBtn", soundEffectsEnabled ? "Sound Effects: ON" : "Sound Effects: OFF", new Color(0.14f, 0.52f, 0.98f), Color.white, new Vector2(0f, 115f), new Vector2(660f, 115f), 36f, false);
-        soundEffectsToggleBtnText = soundBtn.GetComponentInChildren<TextMeshProUGUI>();
-        soundBtn.GetComponent<Button>().onClick.AddListener(() =>
-        {
-            soundEffectsEnabled = !soundEffectsEnabled;
-            if (audioFeedback != null)
-                audioFeedback.SetEnabled(soundEffectsEnabled);
-            SaveProgress();
-            if (soundEffectsToggleBtnText != null)
-                soundEffectsToggleBtnText.text = soundEffectsEnabled ? "Sound Effects: ON" : "Sound Effects: OFF";
-        });
-
-        GameObject hapBtn = CreatePillButton(card.transform, "HapticsBtn", hapticsEnabled ? "Haptics (Vibration): ON" : "Haptics (Vibration): OFF", new Color(0.14f, 0.76f, 0.38f), Color.white, new Vector2(0f, -35f), new Vector2(660f, 115f), 36f, false);
-        hapticsToggleBtnText = hapBtn.GetComponentInChildren<TextMeshProUGUI>();
-        hapBtn.GetComponent<Button>().onClick.AddListener(() =>
-        {
-            hapticsEnabled = !hapticsEnabled;
-            SaveProgress();
-            if (hapticsToggleBtnText != null)
-                hapticsToggleBtnText.text = hapticsEnabled ? "Haptics (Vibration): ON" : "Haptics (Vibration): OFF";
-            TriggerHaptic(false);
-        });
-
-        GameObject homeBtn = CreatePillButton(card.transform, "GoHomeBtn", "Main Menu", new Color(0.945f, 0.961f, 0.976f), new Color(0.145f, 0.388f, 0.922f), new Vector2(0f, -190f), new Vector2(660f, 115f), 38f, false);
-        homeBtn.GetComponent<Button>().onClick.AddListener(() =>
-        {
-            TriggerHaptic(false);
-            SaveUnfinishedActiveRunSnapshot();
-            settingsModalObj.SetActive(false);
-            OpenHomeScreen();
-        });
-
-        GameObject closeBtn = CreateBorderlessTextButton(card.transform, "CloseSetBtn", "Close", new Color(0.278f, 0.333f, 0.412f), new Vector2(0f, -320f), new Vector2(400f, 75f), 38f);
-        closeBtn.GetComponent<Button>().onClick.AddListener(() =>
-        {
-            TriggerHaptic(false);
-            settingsModalObj.SetActive(false);
-            bool anyOverlayScreenOpen = (homeScreenObj != null && homeScreenObj.activeSelf)
-                || (dailyRewardsScreenObj != null && dailyRewardsScreenObj.activeSelf)
-                || (challengesScreenObj != null && challengesScreenObj.activeSelf)
-                || (profileScreenObj != null && profileScreenObj.activeSelf);
-            if (!anyOverlayScreenOpen)
-                isPaused = false;
-            if (homeScreenObj != null && homeScreenObj.activeSelf)
-                SetHomeNavigationActive(homeNavItemsTransform, "HomeTab");
-            if (dailyRewardsScreenObj != null && dailyRewardsScreenObj.activeSelf)
-                SetHomeNavigationActive(dailyNavItemsTransform, "DailyTab");
-            if (profileScreenObj != null && profileScreenObj.activeSelf)
-                SetHomeNavigationActive(profileNavItemsTransform, "ProfileTab");
-        });
-
-        settingsModalObj.SetActive(false);
-    }
-
     public void OpenSettingsModal()
     {
         isPaused = true;
+        if (proStudioPopupModals != null)
+        {
+            proStudioPopupModals.ShowSettingsModal(
+                soundEffectsEnabled,
+                hapticsEnabled,
+                onSoundToggled: HandlePauseSoundToggled,
+                onHapticsToggled: HandlePauseHapticsToggled,
+                onMainMenu: HandleSettingsMainMenuClicked,
+                onClose: HandleSettingsClosed);
+            settingsModalObj = proStudioPopupModals.SettingsRootObject;
+            RefreshGameplayBannerVisibility();
+            return;
+        }
         if (settingsModalObj != null)
         {
             settingsModalObj.SetActive(true);
             settingsModalObj.transform.SetAsLastSibling();
         }
+    }
+
+    void HandleSettingsMainMenuClicked()
+    {
+        TriggerHaptic(false);
+        SaveUnfinishedActiveRunSnapshot();
+        if (proStudioPopupModals != null)
+            proStudioPopupModals.HideSettingsModal();
+        else if (settingsModalObj != null)
+            settingsModalObj.SetActive(false);
+        OpenHomeScreen();
+    }
+
+    void HandleSettingsClosed()
+    {
+        TriggerHaptic(false);
+        if (proStudioPopupModals != null)
+            proStudioPopupModals.HideSettingsModal();
+        else if (settingsModalObj != null)
+            settingsModalObj.SetActive(false);
+
+        bool anyOverlayScreenOpen = (homeScreenObj != null && homeScreenObj.activeSelf)
+            || (dailyRewardsScreenObj != null && dailyRewardsScreenObj.activeSelf)
+            || (challengesScreenObj != null && challengesScreenObj.activeSelf)
+            || (profileScreenObj != null && profileScreenObj.activeSelf);
+        if (!anyOverlayScreenOpen)
+            isPaused = false;
+        if (homeScreenObj != null && homeScreenObj.activeSelf)
+            SetHomeNavigationActive(homeNavItemsTransform, "HomeTab");
+        if (dailyRewardsScreenObj != null && dailyRewardsScreenObj.activeSelf)
+            SetHomeNavigationActive(dailyNavItemsTransform, "DailyTab");
+        if (profileScreenObj != null && profileScreenObj.activeSelf)
+            SetHomeNavigationActive(profileNavItemsTransform, "ProfileTab");
+        RefreshGameplayBannerVisibility();
     }
 
     void SetupGameplayBannerAd(Transform canvasTr)
@@ -3191,10 +3584,13 @@ public class GameManager : MonoBehaviour
             uiCircleSprite,
             uiFont,
             () => TriggerHaptic(false));
+        BindBannerAnalyticsEvents(bannerAdController);
     }
 
     bool ShouldShowGameplayBanner()
     {
+        if (isStartupSplashActive)
+            return false;
         if (IsAnyMenuOverlayOpen())
             return false;
         if (homeNoticeModalObj != null && homeNoticeModalObj.activeSelf)
@@ -3208,6 +3604,8 @@ public class GameManager : MonoBehaviour
         if (profileRateModalObj != null && profileRateModalObj.activeSelf)
             return false;
         if (profileWriteModalObj != null && profileWriteModalObj.activeSelf)
+            return false;
+        if (settingsModalObj != null && settingsModalObj.activeSelf)
             return false;
         if (winModalObj != null && winModalObj.activeSelf)
             return false;
@@ -3239,6 +3637,8 @@ public class GameManager : MonoBehaviour
             uiFont,
             () => { TriggerHaptic(false); PlayButtonSound(); },
             HandleHelpAboutModalClosed);
+        helpAboutModalController.OnArticleOpened -= HandleHelpArticleOpened;
+        helpAboutModalController.OnArticleOpened += HandleHelpArticleOpened;
     }
 
     void HandleHelpAboutModalClosed()
@@ -3255,6 +3655,7 @@ public class GameManager : MonoBehaviour
             : GameObject.Find("Canvas")?.transform;
         EnsureHelpAboutModalController(canvasTr);
         isPaused = true;
+        TrackHelpOpened("help_list");
         if (helpAboutModalController != null)
             helpAboutModalController.OpenHelpList();
     }
@@ -3266,6 +3667,7 @@ public class GameManager : MonoBehaviour
             : GameObject.Find("Canvas")?.transform;
         EnsureHelpAboutModalController(canvasTr);
         isPaused = true;
+        TrackHelpOpened("about_direct", "about_game");
         if (helpAboutModalController != null)
             helpAboutModalController.OpenAboutDirect();
     }
@@ -3812,7 +4214,7 @@ public class GameManager : MonoBehaviour
         if (winDoubleCoinsClaimed) return;
         TriggerHaptic(false);
 
-        PlaySimulatedVideoAd(() =>
+        PlayRewardedAdForPlacement(AdPlacements.DoubleCoins, () =>
         {
             if (winDoubleCoinsClaimed) return;
             winDoubleCoinsClaimed = true;
@@ -3820,7 +4222,7 @@ public class GameManager : MonoBehaviour
             int doubleCoins = lastWinBaseCoinsEarned * 2;
             int coinsToAdd = winBaseCoinsGranted ? lastWinBaseCoinsEarned : doubleCoins;
             winBaseCoinsGranted = true;
-            AddCoins(coinsToAdd);
+            AddCoins(coinsToAdd, EconomySources.DoubleCoinsAd, GetCurrentLevelOrModeAnalyticsId());
             RefreshHomeDashboard();
 
             if (winCoinRewardText != null)
@@ -3837,21 +4239,64 @@ public class GameManager : MonoBehaviour
             if (winDoubleCoinsBtnText != null)
                 winDoubleCoinsBtnText.text = $"2x Coins Claimed (+{doubleCoins})";
 
+            proStudioPopupModals?.UpdateVictoryAfterDoubleCoins(playerCoins, doubleCoins);
+
             if (audioFeedback != null)
                 audioFeedback.PlayLevelComplete();
         });
     }
 
-    void OnWinNextClicked()
+    void OnWinReplayClicked()
     {
         TriggerHaptic(false);
+        if (!winDoubleCoinsClaimed)
+            TrackAdOfferDeclined(AdPlacements.DoubleCoins);
         if (!winBaseCoinsGranted)
         {
             winBaseCoinsGranted = true;
-            AddCoins(lastWinBaseCoinsEarned);
+            AddCoins(
+                lastWinBaseCoinsEarned,
+                isChallengeMode ? EconomySources.ChallengeClear : EconomySources.LevelClear,
+                GetCurrentLevelOrModeAnalyticsId());
+        }
+
+        proStudioPopupModals?.HideVictoryModal();
+        if (winModalObj != null) winModalObj.SetActive(false);
+        isPaused = false;
+
+        if (isChallengeMode)
+        {
+            ChallengeMode modeToReplay = activeChallengeMode;
+            isChallengeMode = false;
+            OpenChallengesScreen();
+            RequestChallengeRun(modeToReplay);
+        }
+        else
+        {
+            TrackLevelRetry("win_screen");
+            ClearUnfinishedCampaignSnapshot();
+            hasStartedCurrentCampaignSession = true;
+            pendingAnalyticsCampaignEntry = "win_replay";
+            LoadLevel(currentLevel);
+        }
+    }
+
+    void OnWinNextClicked()
+    {
+        TriggerHaptic(false);
+        if (!winDoubleCoinsClaimed)
+            TrackAdOfferDeclined(AdPlacements.DoubleCoins);
+        if (!winBaseCoinsGranted)
+        {
+            winBaseCoinsGranted = true;
+            AddCoins(
+                lastWinBaseCoinsEarned,
+                isChallengeMode ? EconomySources.ChallengeClear : EconomySources.LevelClear,
+                GetCurrentLevelOrModeAnalyticsId());
         }
 
         ClearContainerChildren(winConfettiContainer);
+        proStudioPopupModals?.HideVictoryModal();
         if (winModalObj != null) winModalObj.SetActive(false);
         isPaused = false;
 
@@ -3860,453 +4305,162 @@ public class GameManager : MonoBehaviour
             isChallengeMode = false;
             OpenChallengesScreen();
         }
+        else if (!ChallengeOnboardingModals.HasShownChallengeUnlockPopup() && currentLevel == 7)
+        {
+            ClearContainerChildren(confettiContainer);
+            ClearUnfinishedCampaignSnapshot();
+            hasStartedCurrentCampaignSession = false;
+            currentLevel = Mathf.Max(8, currentLevel + 1);
+            LoadLevel(currentLevel);
+            OpenHomeScreen();
+            if (challengeOnboardingModals != null)
+            {
+                if (challengeUnlockDelayedPopupRoutine != null)
+                    StopCoroutine(challengeUnlockDelayedPopupRoutine);
+                challengeUnlockDelayedPopupRoutine = StartCoroutine(ShowChallengeUnlockedAfterHomeDelayRoutine());
+            }
+        }
+        else if (hasPendingMilestonePopup)
+        {
+            int milestoneLvl = pendingMilestonePopupLevel;
+            ChallengeMode milestoneMode = pendingMilestonePopupMode;
+            hasPendingMilestonePopup = false;
+
+            NextLevel();
+            if (challengeOnboardingModals != null)
+            {
+                isPaused = true;
+                challengeOnboardingModals.ShowMilestoneUnlockedPopup(
+                    milestoneLvl,
+                    GetChallengeModeLabel(milestoneMode),
+                    onPlayFreeNow: () =>
+                    {
+                        TriggerHaptic(false);
+                        OpenChallengesScreen();
+                        RequestChallengeRun(milestoneMode);
+                    },
+                    onContinue: () =>
+                    {
+                        TriggerHaptic(false);
+                        isPaused = false;
+                        RefreshGameplayBannerVisibility();
+                    });
+                RefreshGameplayBannerVisibility();
+            }
+        }
         else
         {
             NextLevel();
         }
     }
 
-    GameObject CreateCoralRoseModalHeader(
-        Transform cardTransform,
-        float headerHeight,
-        string title,
-        float titleY,
-        out TextMeshProUGUI titleText,
-        out RectTransform iconPlateRect)
+    void OnWinHomeClicked()
     {
-        GameObject headerObj = new GameObject(
-            "CoralHeader", typeof(RectTransform), typeof(Image), typeof(Mask));
-        headerObj.transform.SetParent(cardTransform, false);
-        Image headerImg = headerObj.GetComponent<Image>();
-        ApplyRoundedRectStyle(headerImg, failHeaderGradientSprite, 1.15f);
-        headerImg.color = Color.white;
-        headerObj.GetComponent<Mask>().showMaskGraphic = true;
-        RectTransform headerRt = headerObj.GetComponent<RectTransform>();
-        headerRt.anchorMin = new Vector2(0f, 1f);
-        headerRt.anchorMax = new Vector2(1f, 1f);
-        headerRt.pivot = new Vector2(0.5f, 1f);
-        headerRt.anchoredPosition = Vector2.zero;
-        headerRt.sizeDelta = new Vector2(0f, headerHeight);
-
-        GameObject innerRaysObj = new GameObject(
-            "InnerSunburstRays", typeof(RectTransform), typeof(Image));
-        innerRaysObj.transform.SetParent(headerObj.transform, false);
-        Image innerRaysImg = innerRaysObj.GetComponent<Image>();
-        innerRaysImg.sprite = winRadialSunburstSprite;
-        innerRaysImg.color = new Color(1f, 1f, 1f, 0.18f);
-        innerRaysImg.raycastTarget = false;
-        RectTransform innerRaysRt = innerRaysObj.GetComponent<RectTransform>();
-        innerRaysRt.anchorMin = new Vector2(0.5f, 0.5f);
-        innerRaysRt.anchorMax = new Vector2(0.5f, 0.5f);
-        innerRaysRt.anchoredPosition = new Vector2(0f, 34f);
-        innerRaysRt.sizeDelta = new Vector2(780f, 780f);
-        activeSunburstRays.Add(innerRaysRt);
-
-        GameObject iconPlate = new GameObject(
-            "HeaderIconPlate", typeof(RectTransform), typeof(Image), typeof(Shadow));
-        iconPlate.transform.SetParent(headerObj.transform, false);
-        Image plateImg = iconPlate.GetComponent<Image>();
-        ApplyCircleStyle(plateImg);
-        plateImg.color = Color.white;
-        plateImg.raycastTarget = false;
-        Shadow plateShadow = iconPlate.GetComponent<Shadow>();
-        plateShadow.effectColor = new Color(0f, 0f, 0f, 0.22f);
-        plateShadow.effectDistance = new Vector2(0f, -10f);
-        iconPlateRect = iconPlate.GetComponent<RectTransform>();
-        iconPlateRect.anchorMin = new Vector2(0.5f, 0.5f);
-        iconPlateRect.anchorMax = new Vector2(0.5f, 0.5f);
-        iconPlateRect.anchoredPosition = new Vector2(0f, 52f);
-        iconPlateRect.sizeDelta = new Vector2(184f, 184f);
-
-        GameObject titleObj = new GameObject("HeaderTitle", typeof(RectTransform));
-        titleObj.transform.SetParent(headerObj.transform, false);
-        titleText = titleObj.AddComponent<TextMeshProUGUI>();
-        titleText.text = title;
-        StyleBoldTMP(titleText, 52f, Color.white);
-        RectTransform titleRt = titleObj.GetComponent<RectTransform>();
-        titleRt.anchorMin = new Vector2(0.5f, 0.5f);
-        titleRt.anchorMax = new Vector2(0.5f, 0.5f);
-        titleRt.anchoredPosition = new Vector2(0f, titleY);
-        titleRt.sizeDelta = new Vector2(760f, 82f);
-
-        return headerObj;
-    }
-
-    void BuildOutOfLivesModal(Transform canvasTr)
-    {
-        gameOverModalObj = CreateRedSunburstModalOverlay(
-            canvasTr, "GameOverModal", new Vector2(0f, 60f));
-
-        // Top-Right Coin Pill
-        GameObject coinPill = new GameObject(
-            "FailCoinPill", typeof(RectTransform), typeof(Image), typeof(Shadow));
-        coinPill.transform.SetParent(gameOverModalObj.transform, false);
-        Image coinPillBg = coinPill.GetComponent<Image>();
-        ApplyPillStyle(coinPillBg, uiPillSprite, 78f);
-        coinPillBg.color = new Color(1f, 1f, 1f, 0.96f);
-        Shadow coinPillSh = coinPill.GetComponent<Shadow>();
-        coinPillSh.effectColor = new Color(0f, 0f, 0f, 0.24f);
-        coinPillSh.effectDistance = new Vector2(0f, -8f);
-        RectTransform coinPillRt = coinPill.GetComponent<RectTransform>();
-        coinPillRt.anchorMin = new Vector2(1f, 1f);
-        coinPillRt.anchorMax = new Vector2(1f, 1f);
-        coinPillRt.pivot = new Vector2(1f, 1f);
-        coinPillRt.anchoredPosition = new Vector2(-44f, -44f);
-        coinPillRt.sizeDelta = new Vector2(246f, 78f);
-
-        GameObject failCoinIcon = new GameObject("CoinIcon", typeof(RectTransform), typeof(Image));
-        failCoinIcon.transform.SetParent(coinPill.transform, false);
-        Image fCoinImg = failCoinIcon.GetComponent<Image>();
-        fCoinImg.sprite = goldCoinSprite;
-        fCoinImg.color = Color.white;
-        fCoinImg.preserveAspect = true;
-        fCoinImg.raycastTarget = false;
-        RectTransform fCoinRt = failCoinIcon.GetComponent<RectTransform>();
-        fCoinRt.anchorMin = new Vector2(0f, 0.5f);
-        fCoinRt.anchorMax = new Vector2(0f, 0.5f);
-        fCoinRt.pivot = new Vector2(0.5f, 0.5f);
-        fCoinRt.anchoredPosition = new Vector2(44f, 0f);
-        fCoinRt.sizeDelta = new Vector2(48f, 48f);
-
-        GameObject failCoinTxtObj = new GameObject("FailCoinText", typeof(RectTransform));
-        failCoinTxtObj.transform.SetParent(coinPill.transform, false);
-        failCoinText = failCoinTxtObj.AddComponent<TextMeshProUGUI>();
-        failCoinText.text = playerCoins.ToString("N0", System.Globalization.CultureInfo.InvariantCulture);
-        StyleBoldTMP(failCoinText, 32f, new Color(0.118f, 0.161f, 0.231f)); // #1E293B
-        failCoinText.alignment = TextAlignmentOptions.MidlineLeft;
-        failCoinText.textWrappingMode = TextWrappingModes.NoWrap;
-        RectTransform fCoinTxtRt = failCoinTxtObj.GetComponent<RectTransform>();
-        fCoinTxtRt.anchorMin = Vector2.zero;
-        fCoinTxtRt.anchorMax = Vector2.one;
-        fCoinTxtRt.offsetMin = new Vector2(82f, 0f);
-        fCoinTxtRt.offsetMax = new Vector2(-18f, 0f);
-
-        // Centered White Rounded Card
-        GameObject card = CreateCleanWhiteModalCardWithShadow(
-            gameOverModalObj.transform, "OutOfLivesCard", new Vector2(840f, 856f));
-        failCardRect = card.GetComponent<RectTransform>();
-
-        // Top Coral-Rose Gradient Header with Clipped Inner Sunburst
-        CreateCoralRoseModalHeader(
-            card.transform, 390f, "Out of Lives!", -108f,
-            out failHeaderTitleText, out failHeartPlateRect);
-
-        GameObject bigBrokenHeart = new GameObject(
-            "BrokenHeartIcon", typeof(RectTransform), typeof(Image));
-        bigBrokenHeart.transform.SetParent(failHeartPlateRect, false);
-        Image bhImg = bigBrokenHeart.GetComponent<Image>();
-        bhImg.sprite = failBrokenHeartSprite;
-        bhImg.color = new Color(0.957f, 0.247f, 0.369f); // #F43F5E
-        bhImg.preserveAspect = true;
-        bhImg.raycastTarget = false;
-        bigBrokenHeart.GetComponent<RectTransform>().sizeDelta = new Vector2(96f, 96f);
-
-        GameObject plusBadgeRing = new GameObject(
-            "PlusBadgeRing", typeof(RectTransform), typeof(Image), typeof(Shadow));
-        plusBadgeRing.transform.SetParent(failHeartPlateRect, false);
-        Image pbRingImg = plusBadgeRing.GetComponent<Image>();
-        ApplyCircleStyle(pbRingImg);
-        pbRingImg.color = Color.white;
-        pbRingImg.raycastTarget = false;
-        Shadow pbShadow = plusBadgeRing.GetComponent<Shadow>();
-        pbShadow.effectColor = new Color(0f, 0f, 0f, 0.20f);
-        pbShadow.effectDistance = new Vector2(0f, -5f);
-        RectTransform pbRingRt = plusBadgeRing.GetComponent<RectTransform>();
-        pbRingRt.anchorMin = new Vector2(0.5f, 0.5f);
-        pbRingRt.anchorMax = new Vector2(0.5f, 0.5f);
-        pbRingRt.anchoredPosition = new Vector2(72f, 72f);
-        pbRingRt.sizeDelta = new Vector2(84f, 84f);
-
-        GameObject plusBadge = new GameObject(
-            "PlusOneBadge", typeof(RectTransform), typeof(Image));
-        plusBadge.transform.SetParent(plusBadgeRing.transform, false);
-        Image pbImg = plusBadge.GetComponent<Image>();
-        ApplyCircleStyle(pbImg);
-        pbImg.color = new Color(0.145f, 0.388f, 0.922f); // #2563EB
-        pbImg.raycastTarget = false;
-        plusBadge.GetComponent<RectTransform>().sizeDelta = new Vector2(72f, 72f);
-
-        GameObject pbTxtObj = new GameObject("PlusOneText", typeof(RectTransform));
-        pbTxtObj.transform.SetParent(plusBadge.transform, false);
-        failPlusBadgeText = pbTxtObj.AddComponent<TextMeshProUGUI>();
-        failPlusBadgeText.text = "+1";
-        StyleBoldTMP(failPlusBadgeText, 28f, Color.white);
-        failPlusBadgeText.textWrappingMode = TextWrappingModes.NoWrap;
-        pbTxtObj.GetComponent<RectTransform>().sizeDelta = new Vector2(70f, 70f);
-
-        // Button 1: Emerald Gradient Watch Ad Revive
-        GameObject watchAdBtn = new GameObject(
-            "WatchAdReviveBtn", typeof(RectTransform), typeof(Button), typeof(Image), typeof(Shadow), typeof(HorizontalLayoutGroup));
-        watchAdBtn.transform.SetParent(card.transform, false);
-        Image watchAdBg = watchAdBtn.GetComponent<Image>();
-        ApplyPillStyle(watchAdBg, failEmeraldBtnSprite, 114f);
-        watchAdBg.color = Color.white;
-        Shadow watchAdSh = watchAdBtn.GetComponent<Shadow>();
-        watchAdSh.effectColor = new Color(0.063f, 0.725f, 0.506f, 0.32f);
-        watchAdSh.effectDistance = new Vector2(0f, -10f);
-        RectTransform watchAdRt = watchAdBtn.GetComponent<RectTransform>();
-        watchAdRt.anchorMin = new Vector2(0.5f, 1f);
-        watchAdRt.anchorMax = new Vector2(0.5f, 1f);
-        watchAdRt.pivot = new Vector2(0.5f, 1f);
-        watchAdRt.anchoredPosition = new Vector2(0f, -432f);
-        watchAdRt.sizeDelta = new Vector2(740f, 114f);
-
-        HorizontalLayoutGroup watchLayout = watchAdBtn.GetComponent<HorizontalLayoutGroup>();
-        watchLayout.childAlignment = TextAnchor.MiddleCenter;
-        watchLayout.spacing = 16f;
-        watchLayout.childControlWidth = true;
-        watchLayout.childControlHeight = false;
-        watchLayout.childForceExpandWidth = false;
-        watchLayout.childForceExpandHeight = false;
-
-        GameObject wIconObj = new GameObject(
-            "VideoAdIcon", typeof(RectTransform), typeof(Image), typeof(LayoutElement));
-        wIconObj.transform.SetParent(watchAdBtn.transform, false);
-        Image wIconImg = wIconObj.GetComponent<Image>();
-        wIconImg.sprite = videoAdIconSprite;
-        wIconImg.color = Color.white;
-        wIconImg.preserveAspect = true;
-        wIconImg.raycastTarget = false;
-        LayoutElement wIconLe = wIconObj.GetComponent<LayoutElement>();
-        wIconLe.preferredWidth = 48f;
-        wIconLe.preferredHeight = 38f;
-        wIconObj.GetComponent<RectTransform>().sizeDelta = new Vector2(48f, 38f);
-
-        GameObject wTxtObj = new GameObject("WatchAdText", typeof(RectTransform));
-        wTxtObj.transform.SetParent(watchAdBtn.transform, false);
-        failWatchAdBtnText = wTxtObj.AddComponent<TextMeshProUGUI>();
-        failWatchAdBtnText.text = "Get +1 Life - Watch Ad";
-        StyleBoldTMP(failWatchAdBtnText, 32f, Color.white);
-        failWatchAdBtnText.textWrappingMode = TextWrappingModes.NoWrap;
-        wTxtObj.GetComponent<RectTransform>().sizeDelta = new Vector2(0f, 64f);
-
-        watchAdBtn.GetComponent<Button>().onClick.AddListener(() =>
+        TriggerHaptic(false);
+        if (!winDoubleCoinsClaimed)
+            TrackAdOfferDeclined(AdPlacements.DoubleCoins);
+        if (!winBaseCoinsGranted)
         {
-            TriggerHaptic(false);
-            PlaySimulatedVideoAd(() => ApplyFailRevive(false));
-        });
-
-        // Button 2: Blue Coin Revive (150 Coins)
-        GameObject coinReviveBtn = new GameObject(
-            "CoinReviveBtn", typeof(RectTransform), typeof(Button), typeof(Image), typeof(Shadow), typeof(HorizontalLayoutGroup));
-        coinReviveBtn.transform.SetParent(card.transform, false);
-        Image coinRevBg = coinReviveBtn.GetComponent<Image>();
-        ApplyPillStyle(coinRevBg, uiPillSprite, 114f);
-        coinRevBg.color = new Color(0.145f, 0.388f, 0.922f);
-        Shadow coinRevSh = coinReviveBtn.GetComponent<Shadow>();
-        coinRevSh.effectColor = new Color(0.06f, 0.14f, 0.32f, 0.22f);
-        coinRevSh.effectDistance = new Vector2(0f, -6f);
-        RectTransform coinRevRt = coinReviveBtn.GetComponent<RectTransform>();
-        coinRevRt.anchorMin = new Vector2(0.5f, 1f);
-        coinRevRt.anchorMax = new Vector2(0.5f, 1f);
-        coinRevRt.pivot = new Vector2(0.5f, 1f);
-        coinRevRt.anchoredPosition = new Vector2(0f, -572f);
-        coinRevRt.sizeDelta = new Vector2(740f, 114f);
-
-        HorizontalLayoutGroup coinLayout = coinReviveBtn.GetComponent<HorizontalLayoutGroup>();
-        coinLayout.childAlignment = TextAnchor.MiddleCenter;
-        coinLayout.spacing = 16f;
-        coinLayout.childControlWidth = true;
-        coinLayout.childControlHeight = false;
-        coinLayout.childForceExpandWidth = false;
-        coinLayout.childForceExpandHeight = false;
-
-        GameObject cIconObj = new GameObject(
-            "CoinIcon", typeof(RectTransform), typeof(Image), typeof(LayoutElement));
-        cIconObj.transform.SetParent(coinReviveBtn.transform, false);
-        Image cIconImg = cIconObj.GetComponent<Image>();
-        cIconImg.sprite = goldCoinSprite;
-        cIconImg.color = Color.white;
-        cIconImg.preserveAspect = true;
-        cIconImg.raycastTarget = false;
-        LayoutElement cIconLe = cIconObj.GetComponent<LayoutElement>();
-        cIconLe.preferredWidth = 46f;
-        cIconLe.preferredHeight = 46f;
-        cIconObj.GetComponent<RectTransform>().sizeDelta = new Vector2(46f, 46f);
-
-        GameObject cTxtObj = new GameObject("CoinReviveText", typeof(RectTransform));
-        cTxtObj.transform.SetParent(coinReviveBtn.transform, false);
-        failCoinReviveBtnText = cTxtObj.AddComponent<TextMeshProUGUI>();
-        failCoinReviveBtnText.text = "Revive - 150 Coins";
-        StyleBoldTMP(failCoinReviveBtnText, 32f, Color.white);
-        failCoinReviveBtnText.textWrappingMode = TextWrappingModes.NoWrap;
-        cTxtObj.GetComponent<RectTransform>().sizeDelta = new Vector2(0f, 64f);
-
-        coinReviveBtn.GetComponent<Button>().onClick.AddListener(() =>
-        {
-            TriggerHaptic(false);
-            if (playerCoins < 150)
-            {
-                ShowFailToast("Not enough coins! Watch Ad.");
-                return;
-            }
-            ApplyFailRevive(true);
-        });
-
-        // Button 3: Soft Light Grey Restart Button
-        GameObject retryBtn = new GameObject(
-            "RestartGameBtn", typeof(RectTransform), typeof(Button), typeof(Image));
-        retryBtn.transform.SetParent(card.transform, false);
-        Image retryBg = retryBtn.GetComponent<Image>();
-        ApplyPillStyle(retryBg, uiPillSprite, 96f);
-        retryBg.color = new Color(0.945f, 0.961f, 0.976f);
-        RectTransform retryRt = retryBtn.GetComponent<RectTransform>();
-        retryRt.anchorMin = new Vector2(0.5f, 1f);
-        retryRt.anchorMax = new Vector2(0.5f, 1f);
-        retryRt.pivot = new Vector2(0.5f, 1f);
-        retryRt.anchoredPosition = new Vector2(0f, -712f);
-        retryRt.sizeDelta = new Vector2(740f, 96f);
-
-        GameObject retryTxtObj = new GameObject("RestartText", typeof(RectTransform));
-        retryTxtObj.transform.SetParent(retryBtn.transform, false);
-        failRestartBtnText = retryTxtObj.AddComponent<TextMeshProUGUI>();
-        failRestartBtnText.text = "Restart Level";
-        StyleBoldTMP(failRestartBtnText, 28f, new Color(0.278f, 0.333f, 0.412f)); // #475569
-        failRestartBtnText.textWrappingMode = TextWrappingModes.NoWrap;
-        RectTransform retryTxtRt = retryTxtObj.GetComponent<RectTransform>();
-        retryTxtRt.anchorMin = Vector2.zero;
-        retryTxtRt.anchorMax = Vector2.one;
-        retryTxtRt.sizeDelta = Vector2.zero;
-
-        retryBtn.GetComponent<Button>().onClick.AddListener(() =>
-        {
-            TriggerHaptic(false);
-            HideFailToast();
-            gameOverModalObj.SetActive(false);
-            isPaused = false;
-            RestartCurrentRun();
-        });
-
-        // Compact Back to Challenges Link (visible only during Challenge Mode)
-        failExitChallengeBtnObj = new GameObject(
-            "BackToChallengesBtn", typeof(RectTransform), typeof(Button), typeof(Image));
-        failExitChallengeBtnObj.transform.SetParent(card.transform, false);
-        failExitChallengeBtnObj.GetComponent<Image>().color = Color.clear;
-        RectTransform exitRt = failExitChallengeBtnObj.GetComponent<RectTransform>();
-        exitRt.anchorMin = new Vector2(0.5f, 1f);
-        exitRt.anchorMax = new Vector2(0.5f, 1f);
-        exitRt.pivot = new Vector2(0.5f, 1f);
-        exitRt.anchoredPosition = new Vector2(0f, -826f);
-        exitRt.sizeDelta = new Vector2(520f, 68f);
-
-        GameObject exitTxtObj = new GameObject("ExitText", typeof(RectTransform));
-        exitTxtObj.transform.SetParent(failExitChallengeBtnObj.transform, false);
-        TextMeshProUGUI exitTmp = exitTxtObj.AddComponent<TextMeshProUGUI>();
-        exitTmp.text = "Back to Challenges";
-        StyleBoldTMP(exitTmp, 26f, new Color(0.392f, 0.455f, 0.545f));
-        RectTransform etRt = exitTxtObj.GetComponent<RectTransform>();
-        etRt.anchorMin = Vector2.zero;
-        etRt.anchorMax = Vector2.one;
-        etRt.sizeDelta = Vector2.zero;
-
-        failExitChallengeBtnObj.GetComponent<Button>().onClick.AddListener(() =>
-        {
-            TriggerHaptic(false);
-            HideFailToast();
-            gameOverModalObj.SetActive(false);
-            isChallengeMode = false;
-            activeChallengeInitialSnapshot = null;
-            OpenChallengesScreen();
-        });
-        failExitChallengeBtnObj.SetActive(false);
-
-        // Modal In-Place Feedback Toast
-        failToastObj = new GameObject(
-            "FailToast", typeof(RectTransform), typeof(Image), typeof(Shadow));
-        failToastObj.transform.SetParent(gameOverModalObj.transform, false);
-        Image toastBg = failToastObj.GetComponent<Image>();
-        ApplyPillStyle(toastBg, uiPillSprite, 76f);
-        toastBg.color = new Color(0.059f, 0.090f, 0.165f, 0.96f); // #0F172A
-        toastBg.raycastTarget = false;
-        Shadow toastSh = failToastObj.GetComponent<Shadow>();
-        toastSh.effectColor = new Color(0f, 0f, 0f, 0.30f);
-        toastSh.effectDistance = new Vector2(0f, -10f);
-        RectTransform toastRt = failToastObj.GetComponent<RectTransform>();
-        toastRt.anchorMin = new Vector2(0.5f, 1f);
-        toastRt.anchorMax = new Vector2(0.5f, 1f);
-        toastRt.pivot = new Vector2(0.5f, 1f);
-        toastRt.anchoredPosition = new Vector2(0f, -148f);
-        toastRt.sizeDelta = new Vector2(620f, 76f);
-
-        GameObject toastTxtObj = new GameObject("ToastText", typeof(RectTransform));
-        toastTxtObj.transform.SetParent(failToastObj.transform, false);
-        failToastText = toastTxtObj.AddComponent<TextMeshProUGUI>();
-        StyleBoldTMP(failToastText, 26f, Color.white);
-        failToastText.raycastTarget = false;
-        RectTransform ttRt = toastTxtObj.GetComponent<RectTransform>();
-        ttRt.anchorMin = Vector2.zero;
-        ttRt.anchorMax = Vector2.one;
-        ttRt.offsetMin = new Vector2(20f, 0f);
-        ttRt.offsetMax = new Vector2(-20f, 0f);
-        failToastObj.SetActive(false);
-
-        gameOverModalObj.SetActive(false);
-    }
-
-    void RefreshOutOfLivesModalUI()
-    {
-        if (failCoinText != null)
-            failCoinText.text = playerCoins.ToString("N0", System.Globalization.CultureInfo.InvariantCulture);
-
-        if (currentFailReason == FailReason.TimeExpired)
-        {
-            if (failHeaderTitleText != null) failHeaderTitleText.text = "Time's Up!";
-            if (failPlusBadgeText != null) failPlusBadgeText.text = "+30s";
-            if (failWatchAdBtnText != null) failWatchAdBtnText.text = "+30s - Watch Ad";
+            winBaseCoinsGranted = true;
+            AddCoins(
+                lastWinBaseCoinsEarned,
+                isChallengeMode ? EconomySources.ChallengeClear : EconomySources.LevelClear,
+                GetCurrentLevelOrModeAnalyticsId());
         }
-        else if (currentFailReason == FailReason.OutOfMoves)
+
+        ClearContainerChildren(winConfettiContainer);
+        proStudioPopupModals?.HideVictoryModal();
+        if (winModalObj != null) winModalObj.SetActive(false);
+        isPaused = false;
+
+        if (isChallengeMode)
         {
-            if (failHeaderTitleText != null) failHeaderTitleText.text = "Out of Moves!";
-            if (failPlusBadgeText != null) failPlusBadgeText.text = "+5";
-            if (failWatchAdBtnText != null) failWatchAdBtnText.text = "+5 Moves - Watch Ad";
+            isChallengeMode = false;
+            OpenHomeScreen();
+        }
+        else if (!ChallengeOnboardingModals.HasShownChallengeUnlockPopup() && currentLevel == 7)
+        {
+            ClearContainerChildren(confettiContainer);
+            ClearUnfinishedCampaignSnapshot();
+            hasStartedCurrentCampaignSession = false;
+            currentLevel = Mathf.Max(8, currentLevel + 1);
+            LoadLevel(currentLevel);
+            OpenHomeScreen();
+            if (challengeOnboardingModals != null)
+            {
+                if (challengeUnlockDelayedPopupRoutine != null)
+                    StopCoroutine(challengeUnlockDelayedPopupRoutine);
+                challengeUnlockDelayedPopupRoutine = StartCoroutine(ShowChallengeUnlockedAfterHomeDelayRoutine());
+            }
         }
         else
         {
-            if (failHeaderTitleText != null) failHeaderTitleText.text = "Out of Lives!";
-            if (failPlusBadgeText != null) failPlusBadgeText.text = "+1";
-            if (failWatchAdBtnText != null) failWatchAdBtnText.text = "Get +1 Life - Watch Ad";
+            ClearContainerChildren(confettiContainer);
+            ClearUnfinishedCampaignSnapshot();
+            hasStartedCurrentCampaignSession = false;
+            hasPendingMilestonePopup = false;
+            currentLevel++;
+            LoadLevel(currentLevel);
+            OpenHomeScreen();
         }
+    }
 
-        if (failCoinReviveBtnText != null)
-            failCoinReviveBtnText.text = "Revive - 150 Coins";
+    IEnumerator ShowChallengeUnlockedAfterHomeDelayRoutine()
+    {
+        yield return new WaitForSecondsRealtime(0.30f);
+        challengeUnlockDelayedPopupRoutine = null;
+        if (homeScreenObj == null || !homeScreenObj.activeInHierarchy || challengeOnboardingModals == null)
+            yield break;
+        if (ChallengeOnboardingModals.HasShownChallengeUnlockPopup())
+            yield break;
 
-        if (failRestartBtnText != null)
-        {
-            failRestartBtnText.text = isChallengeMode
-                ? $"Retry {GetChallengeModeLabel(activeChallengeMode)}"
-                : $"Restart Level {currentLevel}";
-        }
-
-        if (failExitChallengeBtnObj != null)
-            failExitChallengeBtnObj.SetActive(isChallengeMode);
-
-        if (failCardRect != null)
-            failCardRect.sizeDelta = new Vector2(840f, isChallengeMode ? 932f : 856f);
-
-        HideFailToast();
+        ChallengeOnboardingModals.MarkChallengeUnlockPopupShown();
+        isPaused = true;
+        challengeOnboardingModals.ShowChallengeUnlockedPopup(
+            onExploreChallenges: () => { TriggerHaptic(false); OpenChallengesScreen(); },
+            onLater: () => { TriggerHaptic(false); });
+        RefreshGameplayBannerVisibility();
     }
 
     void ApplyFailRevive(bool spentCoins)
     {
         if (spentCoins)
         {
-            if (playerCoins < 150)
+            if (!SpendCoins(150, EconomySinks.Revive150, GetCurrentLevelOrModeAnalyticsId()))
             {
                 ShowFailToast("Not enough coins! Watch Ad.");
                 return;
             }
-            playerCoins -= 150;
-            SaveProgress();
-            UpdateCoinAndHintUI();
         }
+
+        lastAnalyticsFailGeneration = -1;
+        Dictionary<string, object> reviveExtra = GetAnalyticsRunContext();
+        reviveExtra[AnalyticsParams.ReviveMethod] = spentCoins ? "coin_150" : "rewarded_ad";
+        reviveExtra[AnalyticsParams.FailReason] = currentFailReason.ToString();
+        AnalyticsRuntime.Current.TrackEvent(AnalyticsEvents.LevelRevive, reviveExtra);
 
         HideFailToast();
         if (gameOverModalObj != null) gameOverModalObj.SetActive(false);
         isPaused = false;
 
-        if (currentFailReason == FailReason.TimeExpired)
+        if (!IsTimerAllowedForCurrentRun())
+        {
+            ClearUntimedTimerState();
+            if (currentFailReason == FailReason.OutOfMoves)
+            {
+                challengeTapCount = Mathf.Max(0, challengeTapCount - 5);
+            }
+            else
+            {
+                bool isZeroHearts = isChallengeMode && activeChallengeMode == ChallengeMode.ZeroHearts;
+                lives = isZeroHearts ? 0 : 1;
+                UpdateHeartsUI();
+            }
+        }
+        else if (currentFailReason == FailReason.TimeExpired)
         {
             timeRemaining = 30f;
+            isTimerRemovedForCurrentRun = false;
             isTimerActive = true;
             if (timerPillObj != null) timerPillObj.SetActive(true);
             UpdateTimerUI();
@@ -4319,10 +4473,11 @@ public class GameManager : MonoBehaviour
         {
             bool isZeroHearts = isChallengeMode && activeChallengeMode == ChallengeMode.ZeroHearts;
             lives = isZeroHearts ? 0 : 1;
-            if (totalTimerDuration > 0f && timeRemaining <= 3f)
+            if (!isTimerRemovedForCurrentRun && totalTimerDuration > 0f && timeRemaining <= 3f)
             {
                 timeRemaining = Mathf.Max(timeRemaining, 30f);
                 isTimerActive = true;
+                if (timerPillObj != null) timerPillObj.SetActive(true);
                 UpdateTimerUI();
             }
             UpdateHeartsUI();
@@ -4373,296 +4528,6 @@ public class GameManager : MonoBehaviour
         failToastRoutine = null;
     }
 
-    // Point 11: Yellow Sunburst "Get a Hint" Popup
-    void BuildGetHintAdModal(Transform canvasTr)
-    {
-        Transform existing = canvasTr.Find("GetHintModal");
-        if (existing != null) Destroy(existing.gameObject);
-
-        hintAdModalObj = new GameObject("GetHintModal", typeof(RectTransform), typeof(Image));
-        hintAdModalObj.transform.SetParent(canvasTr, false);
-        EnsureRedSunburstBackdrop(hintAdModalObj);
-
-        GameObject card = CreateYellowSunburstModalCard(hintAdModalObj.transform, "HintCard", new Vector2(820f, 780f));
-
-        GameObject tObj = new GameObject("Title", typeof(RectTransform));
-        tObj.transform.SetParent(card.transform, false);
-        TextMeshProUGUI tt = tObj.AddComponent<TextMeshProUGUI>();
-        tt.text = "Get a Hint";
-        StyleBoldTMP(tt, 54f, new Color(0.12f, 0.07f, 0.02f));
-        RectTransform tRt = tObj.GetComponent<RectTransform>();
-        tRt.anchoredPosition = new Vector2(0f, 260f);
-        tRt.sizeDelta = new Vector2(720f, 85f);
-
-        GameObject bulbIconObj = new GameObject("BulbPreview", typeof(RectTransform), typeof(Image));
-        bulbIconObj.transform.SetParent(card.transform, false);
-        Image bImg = bulbIconObj.GetComponent<Image>();
-        bImg.sprite = hintIconSprite;
-        bImg.color = Color.white;
-        bImg.preserveAspect = true;
-        bImg.raycastTarget = false;
-        RectTransform bRt = bulbIconObj.GetComponent<RectTransform>();
-        bRt.anchoredPosition = new Vector2(0f, 85f);
-        bRt.sizeDelta = new Vector2(110f, 110f);
-
-        GameObject adBtn = CreatePillButton(card.transform, "WatchAdHintBtn", "Watch Video Ad", new Color(0.18f, 0.68f, 0.30f), Color.white, new Vector2(0f, -85f), new Vector2(660f, 125f), 40f, true);
-        adBtn.GetComponent<Button>().onClick.AddListener(() =>
-        {
-            PlaySimulatedVideoAd(() =>
-            {
-                remainingHints += 1;
-                SaveProgress();
-                UpdateCoinAndHintUI();
-                RefreshBoosterBadges();
-                if (hintAdModalObj != null) hintAdModalObj.SetActive(false);
-                isPaused = false;
-            });
-        });
-
-        GameObject coinBtn = CreatePillButton(card.transform, "CoinHintBtn", "Get x3 (500 Coins)", Color.white, new Color(0.12f, 0.46f, 0.96f), new Vector2(0f, -225f), new Vector2(660f, 120f), 38f, false);
-        AddCoinIconToButton(coinBtn);
-        hintCoinButtonText = coinBtn.GetComponentInChildren<TextMeshProUGUI>();
-        coinBtn.GetComponent<Button>().onClick.AddListener(() =>
-        {
-            if (playerCoins >= 500)
-            {
-                playerCoins -= 500;
-                remainingHints += 3;
-                SaveProgress();
-                UpdateCoinAndHintUI();
-                RefreshBoosterBadges();
-                PlayBoosterSound();
-                if (hintAdModalObj != null) hintAdModalObj.SetActive(false);
-                isPaused = false;
-            }
-            else if (hintCoinButtonText != null)
-            {
-                PlayBlockedSound();
-                hintCoinButtonText.text = $"Need 500 Coins ({playerCoins})";
-            }
-        });
-
-        GameObject closeBtn = CreateBorderlessTextButton(card.transform, "CloseHintBtn", "Close", new Color(0.16f, 0.10f, 0.02f), new Vector2(0f, -330f), new Vector2(380f, 75f), 38f);
-        closeBtn.GetComponent<Button>().onClick.AddListener(() =>
-        {
-            hintAdModalObj.SetActive(false);
-            isPaused = false;
-        });
-
-        hintAdModalObj.SetActive(false);
-    }
-
-    // Point 6 & 11: Yellow Sunburst "Get a Grid Guide" Popup (matching 80789f93...jpg!)
-    void BuildGetGridGuideAdModal(Transform canvasTr)
-    {
-        Transform existing = canvasTr.Find("GetGridGuideModal");
-        if (existing != null) Destroy(existing.gameObject);
-
-        gridGuideAdModalObj = new GameObject("GetGridGuideModal", typeof(RectTransform), typeof(Image));
-        gridGuideAdModalObj.transform.SetParent(canvasTr, false);
-        EnsureRedSunburstBackdrop(gridGuideAdModalObj);
-
-        GameObject card = CreateYellowSunburstModalCard(gridGuideAdModalObj.transform, "GridGuideCard", new Vector2(820f, 780f));
-
-        GameObject tObj = new GameObject("Title", typeof(RectTransform));
-        tObj.transform.SetParent(card.transform, false);
-        TextMeshProUGUI tt = tObj.AddComponent<TextMeshProUGUI>();
-        tt.text = "Get a Grid Guide";
-        StyleBoldTMP(tt, 54f, new Color(0.12f, 0.07f, 0.02f));
-        RectTransform tRt = tObj.GetComponent<RectTransform>();
-        tRt.anchoredPosition = new Vector2(0f, 260f);
-        tRt.sizeDelta = new Vector2(720f, 85f);
-
-        GameObject rulerObj = new GameObject("RulerPreview", typeof(RectTransform), typeof(Image));
-        rulerObj.transform.SetParent(card.transform, false);
-        Image rImg = rulerObj.GetComponent<Image>();
-        rImg.sprite = gridGuideIconSprite;
-        rImg.color = Color.white;
-        rImg.preserveAspect = true;
-        rImg.raycastTarget = false;
-        RectTransform rRt = rulerObj.GetComponent<RectTransform>();
-        rRt.anchoredPosition = new Vector2(0f, 85f);
-        rRt.sizeDelta = new Vector2(110f, 110f);
-
-        GameObject adBtn = CreatePillButton(card.transform, "WatchAdGridBtn", "Watch Video Ad", new Color(0.18f, 0.68f, 0.30f), Color.white, new Vector2(0f, -85f), new Vector2(660f, 125f), 40f, true);
-        adBtn.GetComponent<Button>().onClick.AddListener(() =>
-        {
-            PlaySimulatedVideoAd(() =>
-            {
-                remainingGridGuides += 1;
-                SaveProgress();
-                UpdateCoinAndHintUI();
-                RefreshBoosterBadges();
-                if (gridGuideAdModalObj != null) gridGuideAdModalObj.SetActive(false);
-                isPaused = false;
-            });
-        });
-
-        GameObject coinBtn = CreatePillButton(card.transform, "CoinGridBtn", "Get Grid Guide (100 Coins)", Color.white, new Color(0.12f, 0.46f, 0.96f), new Vector2(0f, -225f), new Vector2(660f, 120f), 38f, false);
-        AddCoinIconToButton(coinBtn);
-        gridGuideCoinButtonText = coinBtn.GetComponentInChildren<TextMeshProUGUI>();
-        coinBtn.GetComponent<Button>().onClick.AddListener(() =>
-        {
-            if (playerCoins >= 100)
-            {
-                playerCoins -= 100;
-                remainingGridGuides += 1;
-                SaveProgress();
-                UpdateCoinAndHintUI();
-                RefreshBoosterBadges();
-                PlayBoosterSound();
-                if (gridGuideAdModalObj != null) gridGuideAdModalObj.SetActive(false);
-                isPaused = false;
-            }
-            else if (gridGuideCoinButtonText != null)
-            {
-                PlayBlockedSound();
-                gridGuideCoinButtonText.text = $"Need 100 Coins ({playerCoins})";
-            }
-        });
-
-        GameObject closeBtn = CreateBorderlessTextButton(card.transform, "CloseGridBtn", "Close", new Color(0.16f, 0.10f, 0.02f), new Vector2(0f, -330f), new Vector2(380f, 75f), 38f);
-        closeBtn.GetComponent<Button>().onClick.AddListener(() =>
-        {
-            gridGuideAdModalObj.SetActive(false);
-            isPaused = false;
-        });
-
-        gridGuideAdModalObj.SetActive(false);
-    }
-
-    // Point 9: 50% Timer Completed Popup -> Watch Video Ad to Remove Timer Completely!
-    void BuildHalfTimeRemoveTimerModal(Transform canvasTr)
-    {
-        halfTimeAdModalObj = CreateRedSunburstModalOverlay(
-            canvasTr, "HalfTimeModal", new Vector2(0f, 60f));
-
-        GameObject card = CreateCleanWhiteModalCardWithShadow(
-            halfTimeAdModalObj.transform, "HalfTimeCard", new Vector2(840f, 836f));
-
-        CreateCoralRoseModalHeader(
-            card.transform, 370f, "50% Time Left!", -98f,
-            out _, out RectTransform timerPlateRect);
-
-        GameObject clockIconObj = new GameObject(
-            "TimerClockIcon", typeof(RectTransform), typeof(Image));
-        clockIconObj.transform.SetParent(timerPlateRect, false);
-        Image clockImg = clockIconObj.GetComponent<Image>();
-        clockImg.sprite = GetOrCreateUiIconSprite(UiIcon.Clock);
-        clockImg.color = new Color(0.957f, 0.247f, 0.369f); // #F43F5E
-        clockImg.preserveAspect = true;
-        clockImg.raycastTarget = false;
-        clockIconObj.GetComponent<RectTransform>().sizeDelta = new Vector2(104f, 104f);
-
-        GameObject subObj = new GameObject("Sub", typeof(RectTransform));
-        subObj.transform.SetParent(card.transform, false);
-        TextMeshProUGUI st = subObj.AddComponent<TextMeshProUGUI>();
-        st.text = "Watch a short video ad to remove\nthe timer for this level!";
-        StyleBoldTMP(st, 30f, new Color(0.278f, 0.333f, 0.412f)); // #475569
-        st.fontStyle = FontStyles.Normal;
-        st.textWrappingMode = TextWrappingModes.Normal;
-        RectTransform sRt = subObj.GetComponent<RectTransform>();
-        sRt.anchorMin = new Vector2(0.5f, 1f);
-        sRt.anchorMax = new Vector2(0.5f, 1f);
-        sRt.pivot = new Vector2(0.5f, 1f);
-        sRt.anchoredPosition = new Vector2(0f, -408f);
-        sRt.sizeDelta = new Vector2(740f, 102f);
-
-        // Vibrant Emerald Green "Remove Timer" Button
-        GameObject adBtn = new GameObject(
-            "RemoveTimerAdBtn", typeof(RectTransform), typeof(Button), typeof(Image), typeof(Shadow), typeof(HorizontalLayoutGroup));
-        adBtn.transform.SetParent(card.transform, false);
-        Image adBg = adBtn.GetComponent<Image>();
-        ApplyPillStyle(adBg, failEmeraldBtnSprite, 116f);
-        adBg.color = Color.white;
-        Shadow adSh = adBtn.GetComponent<Shadow>();
-        adSh.effectColor = new Color(0.063f, 0.725f, 0.506f, 0.32f);
-        adSh.effectDistance = new Vector2(0f, -10f);
-        RectTransform adRt = adBtn.GetComponent<RectTransform>();
-        adRt.anchorMin = new Vector2(0.5f, 1f);
-        adRt.anchorMax = new Vector2(0.5f, 1f);
-        adRt.pivot = new Vector2(0.5f, 1f);
-        adRt.anchoredPosition = new Vector2(0f, -540f);
-        adRt.sizeDelta = new Vector2(740f, 116f);
-
-        HorizontalLayoutGroup adLayout = adBtn.GetComponent<HorizontalLayoutGroup>();
-        adLayout.childAlignment = TextAnchor.MiddleCenter;
-        adLayout.spacing = 16f;
-        adLayout.childControlWidth = true;
-        adLayout.childControlHeight = false;
-        adLayout.childForceExpandWidth = false;
-        adLayout.childForceExpandHeight = false;
-
-        GameObject adIconObj = new GameObject(
-            "VideoAdIcon", typeof(RectTransform), typeof(Image), typeof(LayoutElement));
-        adIconObj.transform.SetParent(adBtn.transform, false);
-        Image adIconImg = adIconObj.GetComponent<Image>();
-        adIconImg.sprite = videoAdIconSprite;
-        adIconImg.color = Color.white;
-        adIconImg.preserveAspect = true;
-        adIconImg.raycastTarget = false;
-        LayoutElement adIconLe = adIconObj.GetComponent<LayoutElement>();
-        adIconLe.preferredWidth = 48f;
-        adIconLe.preferredHeight = 38f;
-        adIconObj.GetComponent<RectTransform>().sizeDelta = new Vector2(48f, 38f);
-
-        GameObject adTxtObj = new GameObject("RemoveTimerText", typeof(RectTransform));
-        adTxtObj.transform.SetParent(adBtn.transform, false);
-        TextMeshProUGUI adTxt = adTxtObj.AddComponent<TextMeshProUGUI>();
-        adTxt.text = "Remove Timer";
-        StyleBoldTMP(adTxt, 34f, Color.white);
-        adTxt.textWrappingMode = TextWrappingModes.NoWrap;
-        adTxtObj.GetComponent<RectTransform>().sizeDelta = new Vector2(0f, 64f);
-
-        adBtn.GetComponent<Button>().onClick.AddListener(() =>
-        {
-            TriggerHaptic(false);
-            PlaySimulatedVideoAd(() =>
-            {
-                isTimerActive = false;
-                isTimerRemovedForCurrentRun = true;
-                if (timerPillObj != null) timerPillObj.SetActive(false);
-                halfTimeAdModalObj.SetActive(false);
-                isPaused = false;
-                SaveUnfinishedActiveRunSnapshot();
-            });
-        });
-
-        // Soft Light-Grey "Continue With Timer" Button
-        GameObject contBtn = new GameObject(
-            "KeepTimerBtn", typeof(RectTransform), typeof(Button), typeof(Image));
-        contBtn.transform.SetParent(card.transform, false);
-        Image contBg = contBtn.GetComponent<Image>();
-        ApplyPillStyle(contBg, uiPillSprite, 100f);
-        contBg.color = new Color(0.945f, 0.961f, 0.976f);
-        RectTransform contRt = contBtn.GetComponent<RectTransform>();
-        contRt.anchorMin = new Vector2(0.5f, 1f);
-        contRt.anchorMax = new Vector2(0.5f, 1f);
-        contRt.pivot = new Vector2(0.5f, 1f);
-        contRt.anchoredPosition = new Vector2(0f, -684f);
-        contRt.sizeDelta = new Vector2(740f, 100f);
-
-        GameObject contTxtObj = new GameObject("KeepTimerText", typeof(RectTransform));
-        contTxtObj.transform.SetParent(contBtn.transform, false);
-        TextMeshProUGUI contTxt = contTxtObj.AddComponent<TextMeshProUGUI>();
-        contTxt.text = "Continue With Timer";
-        StyleBoldTMP(contTxt, 28f, new Color(0.278f, 0.333f, 0.412f)); // #475569
-        contTxt.textWrappingMode = TextWrappingModes.NoWrap;
-        RectTransform contTxtRt = contTxtObj.GetComponent<RectTransform>();
-        contTxtRt.anchorMin = Vector2.zero;
-        contTxtRt.anchorMax = Vector2.one;
-        contTxtRt.sizeDelta = Vector2.zero;
-
-        contBtn.GetComponent<Button>().onClick.AddListener(() =>
-        {
-            TriggerHaptic(false);
-            halfTimeAdModalObj.SetActive(false);
-            isPaused = false;
-        });
-
-        halfTimeAdModalObj.SetActive(false);
-    }
-
     // Point 2: Home Screen Layout Order:
     // Builds the active legacy home dashboard and its responsive bottom navigation.
     void BuildHomeScreen(Transform canvasTr)
@@ -4688,9 +4553,23 @@ public class GameManager : MonoBehaviour
             new Color(0.22f, 0.74f, 0.97f), new Color(0.15f, 0.39f, 0.92f), new Color(0.12f, 0.25f, 0.69f),
             friendsTrophySprite, true);
         homeChallengeCardRect = challengeCard.GetComponent<RectTransform>();
+        homeChallengeSubtitleText = challengeCard.transform.Find("CardSubtitle")?.GetComponent<TextMeshProUGUI>();
+        if (homeChallengeSubtitleText != null)
+        {
+            homeChallengeSubtitleText.enableAutoSizing = true;
+            homeChallengeSubtitleText.fontSizeMin = 20f;
+            homeChallengeSubtitleText.fontSizeMax = 27f;
+        }
+        homeChallengeLockBadgeObj = CreateHomeChallengeLockBadge(challengeCard.transform);
+        RefreshChallengeModeLockUI();
         challengeCard.GetComponent<Button>().onClick.AddListener(() =>
         {
             TriggerHaptic(false);
+            if (!IsChallengeModeUnlocked())
+            {
+                ShowHomeNotice("Challenge Mode Locked", "Complete Level 7 to unlock Challenge Mode!");
+                return;
+            }
             OpenChallengesScreen();
         });
 
@@ -4722,17 +4601,82 @@ public class GameManager : MonoBehaviour
         Transform existingFreeGift = homeScreenObj.transform.Find("FreeGiftBadge");
         if (existingFreeGift != null) Destroy(existingFreeGift.gameObject);
 
+        homeLogoSquircleRect = null;
+        homeLogoSquircleClipRect = null;
+        homeLogoImageRect = null;
+        homeLogoSquircleBgImage = null;
+
+        Sprite resolvedHomeLogo = ResolveLogoSprite(snakePuzzleLogoSprite, "SnakePuzzleLogo");
+        GameObject logoSquircleObj = new GameObject(
+            "HomeGameLogoSquircle",
+            typeof(RectTransform),
+            typeof(Image),
+            typeof(Outline),
+            typeof(Shadow));
+        logoSquircleObj.transform.SetParent(homeScreenObj.transform, false);
+        homeLogoSquircleBgImage = logoSquircleObj.GetComponent<Image>();
+        ApplyRoundedRectStyle(homeLogoSquircleBgImage, uiRoundedRectSprite, 0.85f);
+        homeLogoSquircleBgImage.color = Color.white;
+        homeLogoSquircleBgImage.raycastTarget = false;
+        Outline logoOutline = logoSquircleObj.GetComponent<Outline>();
+        logoOutline.effectColor = new Color(0.886f, 0.910f, 0.941f, 0.92f);
+        logoOutline.effectDistance = new Vector2(1.5f, -1.5f);
+        Shadow logoShadow = logoSquircleObj.GetComponent<Shadow>();
+        logoShadow.effectColor = new Color(0.059f, 0.090f, 0.165f, 0.12f);
+        logoShadow.effectDistance = new Vector2(0f, -8f);
+        homeLogoSquircleRect = logoSquircleObj.GetComponent<RectTransform>();
+        homeLogoSquircleRect.anchorMin = new Vector2(0.5f, 0.5f);
+        homeLogoSquircleRect.anchorMax = new Vector2(0.5f, 0.5f);
+        homeLogoSquircleRect.pivot = new Vector2(0.5f, 0.5f);
+        homeLogoSquircleRect.sizeDelta = new Vector2(240f, 240f);
+
+        GameObject logoClipObj = new GameObject("LogoClip", typeof(RectTransform), typeof(Image), typeof(Mask));
+        logoClipObj.transform.SetParent(logoSquircleObj.transform, false);
+        Image logoClipImg = logoClipObj.GetComponent<Image>();
+        ApplyRoundedRectStyle(logoClipImg, uiRoundedRectSprite, 0.85f);
+        logoClipImg.color = Color.white;
+        logoClipImg.raycastTarget = false;
+        Mask logoClipMask = logoClipObj.GetComponent<Mask>();
+        logoClipMask.showMaskGraphic = false;
+        homeLogoSquircleClipRect = logoClipObj.GetComponent<RectTransform>();
+        homeLogoSquircleClipRect.anchorMin = Vector2.zero;
+        homeLogoSquircleClipRect.anchorMax = Vector2.one;
+        homeLogoSquircleClipRect.offsetMin = Vector2.zero;
+        homeLogoSquircleClipRect.offsetMax = Vector2.zero;
+
+        GameObject logoImageObj = new GameObject("LogoImage", typeof(RectTransform), typeof(Image));
+        logoImageObj.transform.SetParent(logoClipObj.transform, false);
+        Image logoImage = logoImageObj.GetComponent<Image>();
+        logoImage.sprite = resolvedHomeLogo;
+        logoImage.color = Color.white;
+        logoImage.preserveAspect = true;
+        logoImage.raycastTarget = false;
+        homeLogoImageRect = logoImageObj.GetComponent<RectTransform>();
+        homeLogoImageRect.anchorMin = Vector2.zero;
+        homeLogoImageRect.anchorMax = Vector2.one;
+        homeLogoImageRect.offsetMin = new Vector2(18f, 18f);
+        homeLogoImageRect.offsetMax = new Vector2(-18f, -18f);
+        logoSquircleObj.SetActive(resolvedHomeLogo != null);
+
         GameObject titleObject = new GameObject("GameTitle", typeof(RectTransform));
         titleObject.transform.SetParent(homeScreenObj.transform, false);
         TextMeshProUGUI title = titleObject.AddComponent<TextMeshProUGUI>();
-        title.text = "Snake Puzzle";
-        StyleBoldTMP(title, 82f, new Color(0.16f, 0.21f, 0.31f));
+        title.richText = true;
+        title.text = "<color=#0F172A>Snake</color> <color=#2563EB>Puzzle</color>";
+        StyleBoldTMP(title, 96f, Color.white);
+        title.characterSpacing = -2f;
+        title.enableAutoSizing = true;
+        title.fontSizeMin = 48f;
+        title.fontSizeMax = 96f;
+        homeTitleText = title;
         RectTransform titleRect = titleObject.GetComponent<RectTransform>();
         titleRect.anchorMin = new Vector2(0.5f, 0.5f);
         titleRect.anchorMax = new Vector2(0.5f, 0.5f);
+        titleRect.pivot = new Vector2(0.5f, 0.5f);
         titleRect.anchoredPosition = new Vector2(0f, -160f);
-        titleRect.sizeDelta = new Vector2(920f, 125f);
+        titleRect.sizeDelta = new Vector2(920f, 118f);
         homeTitleRect = titleRect;
+        RefreshHomeBrandingForCurrentSafeArea();
 
         GameObject playButtonShadow = new GameObject("PlayButtonShadow", typeof(RectTransform));
         playButtonShadow.transform.SetParent(homeScreenObj.transform, false);
@@ -4810,32 +4754,6 @@ public class GameManager : MonoBehaviour
         homePlayTitleText.rectTransform.SetAsLastSibling();
         homePlayLevelText = CreateHomeText(playButton.transform, "PlayLevelText", $"Level {currentLevel}", 30f, new Color(1f, 1f, 1f, 0.92f), new Vector2(0f, -40f), new Vector2(820f, 44f));
         homePlayLevelText.rectTransform.SetAsLastSibling();
-
-        homeRestartButtonObj = new GameObject(
-            "HomeRestartButton", typeof(RectTransform), typeof(Button), typeof(Image), typeof(Outline), typeof(Shadow));
-        homeRestartButtonObj.transform.SetParent(homeScreenObj.transform, false);
-        Image restartImg = homeRestartButtonObj.GetComponent<Image>();
-        ApplyPillStyle(restartImg, uiPillSprite, 122f);
-        restartImg.color = Color.white;
-        Outline restartOutline = homeRestartButtonObj.GetComponent<Outline>();
-        restartOutline.effectColor = new Color(0.886f, 0.910f, 0.941f, 0.75f); // #E2E8F0
-        restartOutline.effectDistance = new Vector2(1.5f, -1.5f);
-        Shadow restartShadow = homeRestartButtonObj.GetComponent<Shadow>();
-        restartShadow.effectColor = new Color(0.06f, 0.12f, 0.25f, 0.08f);
-        restartShadow.effectDistance = new Vector2(0f, -6f);
-        homeRestartButtonRect = homeRestartButtonObj.GetComponent<RectTransform>();
-        homeRestartButtonRect.anchorMin = new Vector2(0.5f, 0f);
-        homeRestartButtonRect.anchorMax = new Vector2(0.5f, 0f);
-        homeRestartButtonRect.pivot = new Vector2(0.5f, 0.5f);
-        homeRestartButtonRect.anchoredPosition = new Vector2(0f, 272f);
-        homeRestartButtonRect.sizeDelta = new Vector2(900f, 122f);
-
-        TextMeshProUGUI restartBtnTxt = CreateHomeText(
-            homeRestartButtonObj.transform, "RestartButtonText", "Restart Game", 34f,
-            new Color(0.145f, 0.388f, 0.922f), Vector2.zero, new Vector2(820f, 64f)); // #2563EB
-        restartBtnTxt.fontStyle = FontStyles.Bold;
-        homeRestartButtonObj.GetComponent<Button>().onClick.AddListener(RestartCampaignFromHome);
-        homeRestartButtonObj.SetActive(false);
 
         BuildHomeBottomNavigation(homeScreenObj.transform);
 
@@ -5749,8 +5667,7 @@ public class GameManager : MonoBehaviour
 
         if (hasUnfinished)
         {
-            SetHomeElementRectLayout(homeTitleRect, new Vector2(0f, -110f), new Vector2(920f, 125f));
-            SetHomeElementRectLayout(homePlayShadowRect, new Vector2(0f, 431f), new Vector2(900f, 148f));
+            SetHomeElementRectLayout(homePlayShadowRect, new Vector2(0f, 330f), new Vector2(900f, 148f));
             if (homePlayDropShadowRect != null)
             {
                 homePlayDropShadowRect.anchoredPosition = new Vector2(0f, -10f);
@@ -5792,12 +5709,9 @@ public class GameManager : MonoBehaviour
                 homePlayLevelText.rectTransform.anchoredPosition = new Vector2(0f, -26f);
                 homePlayLevelText.rectTransform.SetAsLastSibling();
             }
-            if (homeRestartButtonObj != null)
-                homeRestartButtonObj.SetActive(true);
         }
         else
         {
-            SetHomeElementRectLayout(homeTitleRect, new Vector2(0f, -160f), new Vector2(920f, 125f));
             SetHomeElementRectLayout(homePlayShadowRect, new Vector2(0f, 330f), new Vector2(900f, 154f));
             if (homePlayDropShadowRect != null)
             {
@@ -5840,8 +5754,6 @@ public class GameManager : MonoBehaviour
                 homePlayLevelText.rectTransform.anchoredPosition = new Vector2(0f, -40f);
                 homePlayLevelText.rectTransform.SetAsLastSibling();
             }
-            if (homeRestartButtonObj != null)
-                homeRestartButtonObj.SetActive(false);
         }
 
         lastLayoutScreenWidth = -1;
@@ -5852,10 +5764,68 @@ public class GameManager : MonoBehaviour
             homeMilestoneBadgeText.text = $"LVL {milestone}";
         if (homeLevelNavText != null)
             homeLevelNavText.text = $"Level {milestone}";
+        RefreshChallengeModeLockUI();
+    }
+
+    bool IsChallengeModeUnlocked()
+    {
+        return ChallengeOnboardingModals.HasUnlockedChallengeMode()
+            || GetHighestCompletedMainLevel() >= 7;
+    }
+
+    void RefreshChallengeModeLockUI()
+    {
+        bool unlocked = IsChallengeModeUnlocked();
+        if (homeChallengeLockBadgeObj != null)
+            homeChallengeLockBadgeObj.SetActive(!unlocked);
+        if (homeChallengeSubtitleText != null)
+            homeChallengeSubtitleText.text = unlocked ? "Speed Run" : "Unlocks at Level 7";
+    }
+
+    GameObject CreateHomeChallengeLockBadge(Transform cardTr)
+    {
+        if (cardTr == null) return null;
+        GameObject badgeObj = new GameObject(
+            "ChallengeLockBadge", typeof(RectTransform), typeof(Image), typeof(Shadow));
+        badgeObj.transform.SetParent(cardTr, false);
+        Image bgImg = badgeObj.GetComponent<Image>();
+        ApplyCircleStyle(bgImg, uiCircleSprite);
+        bgImg.color = new Color(0.059f, 0.090f, 0.165f, 0.48f);
+        bgImg.raycastTarget = false;
+        Shadow sh = badgeObj.GetComponent<Shadow>();
+        sh.effectColor = new Color(0.059f, 0.090f, 0.165f, 0.28f);
+        sh.effectDistance = new Vector2(0f, -4f);
+
+        RectTransform rt = badgeObj.GetComponent<RectTransform>();
+        rt.anchorMin = new Vector2(1f, 1f);
+        rt.anchorMax = new Vector2(1f, 1f);
+        rt.pivot = new Vector2(1f, 1f);
+        rt.anchoredPosition = new Vector2(-28f, -28f);
+        rt.sizeDelta = new Vector2(72f, 72f);
+
+        GameObject iconObj = new GameObject("LockIcon", typeof(RectTransform), typeof(Image));
+        iconObj.transform.SetParent(badgeObj.transform, false);
+        Image iconImg = iconObj.GetComponent<Image>();
+        iconImg.sprite = GetOrCreateUiIconSprite(UiIcon.Lock, false);
+        iconImg.color = Color.white;
+        iconImg.preserveAspect = true;
+        iconImg.raycastTarget = false;
+        RectTransform iconRt = iconObj.GetComponent<RectTransform>();
+        iconRt.anchorMin = new Vector2(0.5f, 0.5f);
+        iconRt.anchorMax = new Vector2(0.5f, 0.5f);
+        iconRt.pivot = new Vector2(0.5f, 0.5f);
+        iconRt.sizeDelta = new Vector2(36f, 36f);
+
+        return badgeObj;
     }
 
     void HideAllHomeAndMenuScreens()
     {
+        if (challengeUnlockDelayedPopupRoutine != null)
+        {
+            StopCoroutine(challengeUnlockDelayedPopupRoutine);
+            challengeUnlockDelayedPopupRoutine = null;
+        }
         if (homeScreenObj != null) homeScreenObj.SetActive(false);
         if (challengesScreenObj != null) challengesScreenObj.SetActive(false);
         if (dailyRewardsScreenObj != null) dailyRewardsScreenObj.SetActive(false);
@@ -5881,9 +5851,12 @@ public class GameManager : MonoBehaviour
         if (praiseFloatingObj != null) praiseFloatingObj.SetActive(false);
         if (challengeEntryModalObj != null) challengeEntryModalObj.SetActive(false);
         if (multiplayerModalObj != null) multiplayerModalObj.SetActive(false);
+        if (proStudioPopupModals != null) proStudioPopupModals.HideComingSoonModal();
         if (homeNoticeModalObj != null) homeNoticeModalObj.SetActive(false);
         if (helpAboutModalController != null && helpAboutModalController.IsOpen)
             helpAboutModalController.CloseModal(false);
+        if (challengeOnboardingModals != null)
+            challengeOnboardingModals.HideAllModals();
         RefreshGameplayBannerVisibility();
     }
 
@@ -5897,6 +5870,7 @@ public class GameManager : MonoBehaviour
         activeChallengeMode = ChallengeMode.Daily;
         hasStartedCurrentCampaignSession = true;
         isPaused = false;
+        pendingAnalyticsCampaignEntry = "home_play";
 
         if (HasResumableCampaignLevel() && ResumeSavedCampaignOrInMemory())
             return;
@@ -5916,6 +5890,8 @@ public class GameManager : MonoBehaviour
         activeChallengeMode = ChallengeMode.Daily;
         hasStartedCurrentCampaignSession = true;
         isPaused = false;
+        TrackLevelRetry("home_restart");
+        pendingAnalyticsCampaignEntry = "home_restart";
         LoadLevel(currentLevel);
     }
 
@@ -5934,7 +5910,7 @@ public class GameManager : MonoBehaviour
             && loadedCampaignLevel == currentLevel
             && activeSnakes.Count > 0
             && lives > 0
-            && (!isTimerActive || timeRemaining > 0.25f)
+            && (!IsMainCampaignTimedLevel(currentLevel) || !isTimerActive || timeRemaining > 0.25f)
             && (hasMadeCampaignMove || activeSnakes.Count < initialSnakeCountInLevel || lives < 3 || levelElapsedTime >= 0.4f);
     }
 
@@ -5958,7 +5934,7 @@ public class GameManager : MonoBehaviour
             || snapshot.remainingSnakes == null
             || snapshot.remainingSnakes.Count == 0
             || snapshot.remainingHearts <= 0
-            || (snapshot.isTimerActive && snapshot.remainingTimeSeconds <= 0.25f))
+            || (IsMainCampaignTimedLevel(snapshot.levelNumber) && snapshot.isTimerActive && snapshot.remainingTimeSeconds <= 0.25f))
             return false;
 
         return true;
@@ -5972,12 +5948,13 @@ public class GameManager : MonoBehaviour
             || loadedCampaignLevel != currentLevel
             || activeSnakes.Count == 0
             || lives <= 0
-            || (isTimerActive && timeRemaining <= 0.25f))
+            || (IsMainCampaignTimedLevel(currentLevel) && isTimerActive && timeRemaining <= 0.25f))
             return;
 
         if (!hasMadeCampaignMove && activeSnakes.Count >= initialSnakeCountInLevel && lives >= 3 && levelElapsedTime < 0.4f)
             return;
 
+        bool isTimedCampaign = IsMainCampaignTimedLevel(currentLevel);
         CampaignLevelSnapshot snapshot = new CampaignLevelSnapshot
         {
             levelNumber = currentLevel,
@@ -5986,14 +5963,15 @@ public class GameManager : MonoBehaviour
             spacing = currentSpacing,
             originOffset = currentOriginOffset,
             remainingHearts = lives,
-            remainingTimeSeconds = timeRemaining,
-            totalTimerDuration = totalTimerDuration,
+            remainingTimeSeconds = isTimedCampaign ? timeRemaining : 0f,
+            totalTimerDuration = isTimedCampaign ? totalTimerDuration : 0f,
             elapsedTimeSeconds = levelElapsedTime,
-            isTimerActive = isTimerActive,
-            isTimerRemovedForCurrentRun = isTimerRemovedForCurrentRun,
-            halfTimePopupShown = halfTimePopupShown,
+            isTimerActive = isTimedCampaign && isTimerActive,
+            isTimerRemovedForCurrentRun = isTimedCampaign && isTimerRemovedForCurrentRun,
+            halfTimePopupShown = isTimedCampaign && halfTimePopupShown,
             isGridGuideActive = isGridGuideActiveThisLevel,
             isBoardGridVisible = isBoardGridVisible,
+            goldenPowerConsumed = goldenPowerConsumedThisRun,
             initialSnakeCount = Mathf.Max(initialSnakeCountInLevel, activeSnakes.Count)
         };
 
@@ -6007,7 +5985,10 @@ public class GameManager : MonoBehaviour
         {
             if (sc == null || sc.isCleared || sc.gridCells == null || sc.gridCells.Count < 2)
                 continue;
-            SavedCampaignSnake sData = new SavedCampaignSnake();
+            SavedCampaignSnake sData = new SavedCampaignSnake
+            {
+                isGoldenPower = sc.isGoldenPowerSnake
+            };
             foreach (Vector2Int c in sc.gridCells)
             {
                 sData.coords.Add(c.x);
@@ -6040,7 +6021,17 @@ public class GameManager : MonoBehaviour
             if (winModalObj != null) winModalObj.SetActive(false);
             if (gameOverModalObj != null) gameOverModalObj.SetActive(false);
             if (settingsModalObj != null) settingsModalObj.SetActive(false);
+            if (halfTimeAdModalObj != null) halfTimeAdModalObj.SetActive(false);
             isPaused = false;
+            if (!IsMainCampaignTimedLevel(currentLevel))
+            {
+                ClearUntimedTimerState();
+            }
+            else
+            {
+                if (timerPillObj != null) timerPillObj.SetActive(isTimerActive && !isTimerRemovedForCurrentRun);
+                if (isTimerActive) UpdateTimerUI();
+            }
             SetGameplayHudAlpha(1f);
             UpdateCoinAndHintUI();
             RefreshBoosterBadges();
@@ -6055,6 +6046,7 @@ public class GameManager : MonoBehaviour
         ResetLevelTransitionEffects();
         CancelEraserSelection();
         if (eraserModalObj != null) eraserModalObj.SetActive(false);
+        if (halfTimeAdModalObj != null) halfTimeAdModalObj.SetActive(false);
         if (pauseModalObj != null) pauseModalObj.SetActive(false);
         if (winModalObj != null) winModalObj.SetActive(false);
         if (gameOverModalObj != null) gameOverModalObj.SetActive(false);
@@ -6077,14 +6069,22 @@ public class GameManager : MonoBehaviour
         currentSpacing = snap.spacing > 0.05f ? snap.spacing : (5.5f / Mathf.Max(currentCols, currentRows - 1));
         currentOriginOffset = snap.originOffset;
         lives = Mathf.Clamp(snap.remainingHearts, 1, 3);
-        totalTimerDuration = snap.totalTimerDuration;
-        timeRemaining = snap.remainingTimeSeconds;
         levelElapsedTime = snap.elapsedTimeSeconds;
-        isTimerActive = snap.isTimerActive;
-        isTimerRemovedForCurrentRun = snap.isTimerRemovedForCurrentRun;
-        isTimerActiveForCurrentRun = currentLevel > 10;
-        halfTimePopupShown = snap.halfTimePopupShown;
+        if (IsMainCampaignTimedLevel(currentLevel))
+        {
+            totalTimerDuration = snap.totalTimerDuration > 0f ? snap.totalTimerDuration : 150f;
+            timeRemaining = snap.remainingTimeSeconds;
+            isTimerRemovedForCurrentRun = snap.isTimerRemovedForCurrentRun;
+            isTimerActive = snap.isTimerActive && !isTimerRemovedForCurrentRun;
+            isTimerActiveForCurrentRun = true;
+            halfTimePopupShown = snap.halfTimePopupShown;
+        }
+        else
+        {
+            ClearUntimedTimerState();
+        }
         isGridGuideActiveThisLevel = snap.isGridGuideActive;
+        goldenPowerConsumedThisRun = snap.goldenPowerConsumed;
 
         defaultOrthoSize = 5.5f;
         minOrthoSize = 2.2f;
@@ -6121,7 +6121,16 @@ public class GameManager : MonoBehaviour
                 path.Add(new Vector2Int(cx, cy));
             }
             if (valid && path.Count >= 2)
+            {
+                int beforeCount = activeSnakes.Count;
                 SpawnAndRegisterSnake(path, occupied, remainingCells, snakeWidth);
+                if (sData.isGoldenPower && !goldenPowerConsumedThisRun && activeSnakes.Count > beforeCount)
+                {
+                    EnsureGoldenPowerController();
+                    if (goldenPowerController != null)
+                        goldenPowerController.AssignGoldenSnake(activeSnakes[activeSnakes.Count - 1]);
+                }
+            }
         }
 
         if (activeSnakes.Count == 0)
@@ -6158,178 +6167,14 @@ public class GameManager : MonoBehaviour
         ConfigureBoardBoundsAndCamera(false);
         UpdateBoosterBarVisibility();
         TryStartActiveLevelTutorial();
+        TrackLevelStarted("resumed", "home_resume");
+        pendingAnalyticsCampaignEntry = "fresh";
         return true;
     }
 
     void ClaimHomeGift()
     {
         OpenFreeGiftPanel();
-    }
-
-    void BuildFreeGiftPanel(Transform canvasTr)
-    {
-        freeGiftPanelObj = new GameObject(
-            "FreeGiftPanel", typeof(RectTransform), typeof(Image));
-        freeGiftPanelObj.transform.SetParent(canvasTr, false);
-        EnsureRedSunburstBackdrop(freeGiftPanelObj);
-
-        GameObject card = new GameObject(
-            "FreeGiftCard", typeof(RectTransform), typeof(Image), typeof(Shadow), typeof(Outline));
-        card.transform.SetParent(freeGiftPanelObj.transform, false);
-        Image cardImage = card.GetComponent<Image>();
-        ApplyRoundedRectStyle(cardImage, uiRoundedRectSprite, 1.15f);
-        cardImage.color = Color.white;
-        Outline cardOutline = card.GetComponent<Outline>();
-        cardOutline.effectColor = new Color(0.886f, 0.910f, 0.941f, 0.75f);
-        cardOutline.effectDistance = new Vector2(1.5f, -1.5f);
-        Shadow shadow = card.GetComponent<Shadow>();
-        shadow.effectColor = new Color(0.06f, 0.12f, 0.25f, 0.16f);
-        shadow.effectDistance = new Vector2(0f, -10f);
-        RectTransform cardRect = card.GetComponent<RectTransform>();
-        cardRect.anchorMin = new Vector2(0.5f, 0.5f);
-        cardRect.anchorMax = cardRect.anchorMin;
-        cardRect.sizeDelta = new Vector2(860f, 520f);
-
-        CreateHomeText(card.transform, "GiftPanelTitle", "Free Gift", 48f,
-            new Color(0.08f, 0.12f, 0.20f), new Vector2(0f, 205f), new Vector2(680f, 72f))
-            .fontStyle = FontStyles.Bold;
-        CreateModalCloseButton(card.transform, OpenHomeScreen);
-
-        GameObject welcomeCard = new GameObject(
-            "WelcomeGiftCard", typeof(RectTransform), typeof(Image));
-        freeGiftWelcomeCardObj = welcomeCard;
-        welcomeCard.transform.SetParent(card.transform, false);
-        Image welcomeBackground = welcomeCard.GetComponent<Image>();
-        ApplyRoundedRectStyle(welcomeBackground, uiRoundedRectSprite, 1.6f);
-        welcomeBackground.color = new Color(0.96f, 0.98f, 1f);
-        RectTransform welcomeRect = welcomeCard.GetComponent<RectTransform>();
-        welcomeRect.anchorMin = new Vector2(0.5f, 0.5f);
-        welcomeRect.anchorMax = welcomeRect.anchorMin;
-        welcomeRect.anchoredPosition = new Vector2(0f, 90f);
-        welcomeRect.sizeDelta = new Vector2(800f, 170f);
-
-        GameObject giftObject = new GameObject(
-            "GiftIcon", typeof(RectTransform), typeof(Image));
-        giftObject.transform.SetParent(welcomeCard.transform, false);
-        Image giftImage = giftObject.GetComponent<Image>();
-        giftImage.sprite = goldCoinSprite;
-        giftImage.color = Color.white;
-        giftImage.preserveAspect = true;
-        RectTransform giftRect = giftObject.GetComponent<RectTransform>();
-        giftRect.anchorMin = new Vector2(0f, 0.5f);
-        giftRect.anchorMax = giftRect.anchorMin;
-        giftRect.anchoredPosition = new Vector2(95f, 0f);
-        giftRect.sizeDelta = new Vector2(88f, 88f);
-
-        CreateHomeText(welcomeCard.transform, "WelcomeTitle", "Welcome Gift", 30f,
-            new Color(0.10f, 0.16f, 0.25f), new Vector2(120f, 65f), new Vector2(430f, 46f))
-            .fontStyle = FontStyles.Bold;
-        freeGiftWelcomeText = CreateHomeText(welcomeCard.transform, "WelcomeAmount", "200 Coins", 28f,
-            new Color(0.27f, 0.33f, 0.42f), new Vector2(120f, 20f), new Vector2(330f, 46f));
-        CreateCoinIcon(welcomeCard.transform, "WelcomeCoinIcon", new Vector2(1f, 0.5f),
-            new Vector2(-270f, 20f), new Vector2(42f, 42f));
-        freeGiftWelcomeClaimButton = CreatePillButton(
-            welcomeCard.transform, "ClaimWelcomeGift", "Claim 200 Coins", new Color(0.145f, 0.388f, 0.922f),
-            Color.white, new Vector2(0f, -70f), new Vector2(690f, 68f), 25f, false).GetComponent<Button>();
-        freeGiftWelcomeClaimButton.onClick.AddListener(ClaimWelcomeGift);
-
-        GameObject milestoneCard = new GameObject(
-            "MilestoneGiftCard", typeof(RectTransform), typeof(Image));
-        milestoneCard.transform.SetParent(card.transform, false);
-        Image milestoneBackground = milestoneCard.GetComponent<Image>();
-        ApplyRoundedRectStyle(milestoneBackground, uiRoundedRectSprite, 1.5f);
-        milestoneBackground.color = new Color(0.96f, 0.98f, 1f);
-        freeGiftMilestoneCardRect = milestoneCard.GetComponent<RectTransform>();
-        freeGiftMilestoneCardRect.anchorMin = new Vector2(0.5f, 0.5f);
-        freeGiftMilestoneCardRect.anchorMax = freeGiftMilestoneCardRect.anchorMin;
-        freeGiftMilestoneCardRect.anchoredPosition = new Vector2(0f, -130f);
-        freeGiftMilestoneCardRect.sizeDelta = new Vector2(800f, 240f);
-
-        CreateHomeText(milestoneCard.transform, "MilestoneTitle", "Campaign Milestone", 30f,
-            new Color(0.10f, 0.16f, 0.25f), new Vector2(0f, 155f), new Vector2(680f, 48f))
-            .fontStyle = FontStyles.Bold;
-        freeGiftMilestoneText = CreateHomeText(milestoneCard.transform, "MilestoneReward",
-            "Reach Level 10 — 150 Coins", 27f, new Color(0.27f, 0.33f, 0.42f),
-            new Vector2(0f, 98f), new Vector2(680f, 46f));
-        CreateCoinIcon(milestoneCard.transform, "MilestoneCoinIcon",
-            new Vector2(0.5f, 0.5f), new Vector2(0f, 47f), new Vector2(38f, 38f));
-
-        GameObject progressBackground = new GameObject(
-            "MilestoneProgressBackground", typeof(RectTransform), typeof(Image), typeof(Mask));
-        progressBackground.transform.SetParent(milestoneCard.transform, false);
-        Image progressBackgroundImage = progressBackground.GetComponent<Image>();
-        ApplyPillStyle(progressBackgroundImage, uiPillSprite, 26f);
-        progressBackgroundImage.color = new Color(0.87f, 0.90f, 0.94f);
-        progressBackground.GetComponent<Mask>().showMaskGraphic = true;
-        RectTransform progressRect = progressBackground.GetComponent<RectTransform>();
-        progressRect.anchorMin = new Vector2(0.5f, 0.5f);
-        progressRect.anchorMax = progressRect.anchorMin;
-        progressRect.anchoredPosition = new Vector2(0f, -2f);
-        progressRect.sizeDelta = new Vector2(680f, 26f);
-
-        GameObject progressFillObject = new GameObject(
-            "MilestoneProgressFill", typeof(RectTransform), typeof(Image));
-        progressFillObject.transform.SetParent(progressBackground.transform, false);
-        freeGiftProgressFill = progressFillObject.GetComponent<Image>();
-        freeGiftProgressFill.sprite = uiPillSprite;
-        freeGiftProgressFill.type = Image.Type.Filled;
-        freeGiftProgressFill.fillMethod = Image.FillMethod.Horizontal;
-        freeGiftProgressFill.fillOrigin = (int)Image.OriginHorizontal.Left;
-        freeGiftProgressFill.color = new Color(0.145f, 0.388f, 0.922f);
-        RectTransform fillRect = progressFillObject.GetComponent<RectTransform>();
-        fillRect.anchorMin = Vector2.zero;
-        fillRect.anchorMax = Vector2.one;
-        fillRect.offsetMin = Vector2.zero;
-        fillRect.offsetMax = Vector2.zero;
-        freeGiftProgressText = CreateHomeText(milestoneCard.transform, "MilestoneProgressText",
-            "0 / 10 levels", 22f, new Color(0.39f, 0.45f, 0.54f),
-            new Vector2(0f, -44f), new Vector2(680f, 38f));
-        freeGiftMilestoneClaimButton = CreatePillButton(
-            milestoneCard.transform, "ClaimMilestoneGift", "Claim Milestone",
-            new Color(0.145f, 0.388f, 0.922f), Color.white,
-            new Vector2(0f, -125f), new Vector2(690f, 68f), 25f, false).GetComponent<Button>();
-        freeGiftMilestoneClaimButton.onClick.AddListener(ClaimMilestoneGift);
-
-        freeGiftPanelObj.SetActive(false);
-        RefreshFreeGiftPanel();
-    }
-
-    void CreateModalCloseButton(Transform parent, System.Action closeAction)
-    {
-        GameObject closeObject = new GameObject(
-            "CloseButton", typeof(RectTransform), typeof(Button), typeof(Image));
-        closeObject.transform.SetParent(parent, false);
-        Button closeButton = closeObject.GetComponent<Button>();
-        Image closeImage = closeObject.GetComponent<Image>();
-        ApplyCircleStyle(closeImage);
-        closeImage.color = new Color(0.945f, 0.961f, 0.976f);
-        RectTransform closeRect = closeObject.GetComponent<RectTransform>();
-        closeRect.anchorMin = new Vector2(1f, 1f);
-        closeRect.anchorMax = closeRect.anchorMin;
-        closeRect.anchoredPosition = new Vector2(-36f, -36f);
-        closeRect.sizeDelta = new Vector2(56f, 56f);
-        TextMeshProUGUI closeText = CreateHomeText(
-            closeObject.transform, "CloseText", "×", 34f, new Color(0.20f, 0.25f, 0.33f),
-            Vector2.zero, new Vector2(52f, 52f));
-        closeText.fontStyle = FontStyles.Bold;
-        closeButton.onClick.AddListener(() => closeAction?.Invoke());
-    }
-
-    GameObject CreateCoinIcon(Transform parent, string name, Vector2 anchor, Vector2 position, Vector2 size)
-    {
-        GameObject iconObject = new GameObject(name, typeof(RectTransform), typeof(Image));
-        iconObject.transform.SetParent(parent, false);
-        Image icon = iconObject.GetComponent<Image>();
-        icon.sprite = goldCoinSprite;
-        icon.color = Color.white;
-        icon.preserveAspect = true;
-        icon.raycastTarget = false;
-        RectTransform iconRect = iconObject.GetComponent<RectTransform>();
-        iconRect.anchorMin = anchor;
-        iconRect.anchorMax = anchor;
-        iconRect.anchoredPosition = position;
-        iconRect.sizeDelta = size;
-        return iconObject;
     }
 
     void OpenFreeGiftPanel()
@@ -6356,7 +6201,7 @@ public class GameManager : MonoBehaviour
         if (PlayerPrefs.GetInt(welcomeGiftKey, 0) == 1) return;
         PlayerPrefs.SetInt(welcomeGiftKey, 1);
         PlayerPrefs.Save();
-        AddCoins(200);
+        AddCoins(200, EconomySources.WelcomeGift, "welcome_200");
         PlayCoinSound();
         RefreshFreeGiftPanel();
     }
@@ -6393,47 +6238,6 @@ public class GameManager : MonoBehaviour
         }
     }
 
-    void RefreshFreeGiftPanel()
-    {
-        bool welcomeClaimed = PlayerPrefs.GetInt("FreeGift_First200Claimed", 0) == 1;
-        int completedLevel = GetHighestCompletedMainLevel();
-        GetNextGiftMilestone(out displayedGiftMilestoneLevel, out displayedGiftMilestoneReward);
-        bool milestoneReady = completedLevel >= displayedGiftMilestoneLevel;
-
-        if (freeGiftWelcomeText != null)
-            freeGiftWelcomeText.text = welcomeClaimed ? "Already claimed" : "Welcome Gift — 200 Coins";
-        if (freeGiftWelcomeCardObj != null)
-            freeGiftWelcomeCardObj.SetActive(!welcomeClaimed);
-        if (freeGiftMilestoneCardRect != null)
-            freeGiftMilestoneCardRect.anchoredPosition = new Vector2(0f, welcomeClaimed ? -90f : -180f);
-        if (freeGiftWelcomeClaimButton != null)
-        {
-            freeGiftWelcomeClaimButton.interactable = !welcomeClaimed;
-            TextMeshProUGUI label = freeGiftWelcomeClaimButton.GetComponentInChildren<TextMeshProUGUI>();
-            if (label != null) label.text = welcomeClaimed ? "Claimed" : "Claim 200";
-        }
-        if (freeGiftMilestoneText != null)
-            freeGiftMilestoneText.text = $"Level {displayedGiftMilestoneLevel} — {displayedGiftMilestoneReward} Coins";
-        if (freeGiftProgressText != null)
-            freeGiftProgressText.text = milestoneReady
-                ? $"Level {displayedGiftMilestoneLevel} reached — ready to claim!"
-                : $"{completedLevel} / {displayedGiftMilestoneLevel} levels";
-        if (freeGiftProgressFill != null)
-            freeGiftProgressFill.fillAmount = Mathf.Clamp01(
-                completedLevel / (float)displayedGiftMilestoneLevel);
-        if (freeGiftMilestoneClaimButton != null)
-        {
-            freeGiftMilestoneClaimButton.interactable = milestoneReady;
-            TextMeshProUGUI label = freeGiftMilestoneClaimButton.GetComponentInChildren<TextMeshProUGUI>();
-            if (label != null)
-                label.text = milestoneReady
-                    ? "Claim"
-                    : "Locked";
-        }
-        if (freeGiftNotificationDot != null)
-            freeGiftNotificationDot.SetActive(!welcomeClaimed || milestoneReady);
-    }
-
     void ClaimMilestoneGift()
     {
         if (GetHighestCompletedMainLevel() < displayedGiftMilestoneLevel)
@@ -6441,7 +6245,10 @@ public class GameManager : MonoBehaviour
 
         PlayerPrefs.SetInt("FreeGift_MilestoneClaimed_" + displayedGiftMilestoneLevel, 1);
         PlayerPrefs.Save();
-        AddCoins(displayedGiftMilestoneReward);
+        AddCoins(
+            displayedGiftMilestoneReward,
+            EconomySources.MilestoneGift,
+            $"milestone_L{displayedGiftMilestoneLevel}");
         PlayCoinSound();
         RefreshFreeGiftPanel();
     }
@@ -6856,269 +6663,6 @@ public class GameManager : MonoBehaviour
 
         dailyRewardsScreenObj.transform.SetAsLastSibling();
         dailyRewardsScreenObj.SetActive(false);
-    }
-
-    void BuildDailySaturdayChoiceModal(Transform canvasTr)
-    {
-        Transform existing = canvasTr.Find("DailySaturdayChoiceModal");
-        if (existing != null) Destroy(existing.gameObject);
-
-        dailySaturdayModalObj = new GameObject(
-            "DailySaturdayChoiceModal", typeof(RectTransform), typeof(Image));
-        dailySaturdayModalObj.transform.SetParent(canvasTr, false);
-        EnsureRedSunburstBackdrop(dailySaturdayModalObj);
-
-        GameObject card = new GameObject(
-            "SaturdayChoiceCard", typeof(RectTransform), typeof(Image), typeof(Shadow));
-        card.transform.SetParent(dailySaturdayModalObj.transform, false);
-        Image cardImage = card.GetComponent<Image>();
-        ApplyRoundedRectStyle(cardImage, uiRoundedRectSprite, 1.15f);
-        cardImage.color = Color.white;
-        Shadow shadow = card.GetComponent<Shadow>();
-        shadow.effectColor = new Color(0.06f, 0.12f, 0.25f, 0.18f);
-        shadow.effectDistance = new Vector2(0f, -12f);
-        RectTransform cardRect = card.GetComponent<RectTransform>();
-        cardRect.anchorMin = new Vector2(0.5f, 0.5f);
-        cardRect.anchorMax = new Vector2(0.5f, 0.5f);
-        cardRect.anchoredPosition = Vector2.zero;
-        cardRect.sizeDelta = new Vector2(860f, 640f);
-
-        CreateModalCloseButton(card.transform, () => dailySaturdayModalObj.SetActive(false));
-
-        GameObject badgePill = new GameObject(
-            "SaturdayBadgePill", typeof(RectTransform), typeof(Image));
-        badgePill.transform.SetParent(card.transform, false);
-        Image badgeImg = badgePill.GetComponent<Image>();
-        ApplyPillStyle(badgeImg, uiPillSprite, 46f);
-        badgeImg.color = new Color(0.937f, 0.965f, 1f);
-        RectTransform badgeRect = badgePill.GetComponent<RectTransform>();
-        badgeRect.anchorMin = new Vector2(0.5f, 0.5f);
-        badgeRect.anchorMax = new Vector2(0.5f, 0.5f);
-        badgeRect.anchoredPosition = new Vector2(0f, 232f);
-        badgeRect.sizeDelta = new Vector2(270f, 46f);
-        TextMeshProUGUI badgeText = CreateHomeText(
-            badgePill.transform, "BadgeText", "SATURDAY BONUS", 21f,
-            new Color(0.145f, 0.388f, 0.922f), Vector2.zero, new Vector2(250f, 42f));
-        badgeText.fontStyle = FontStyles.Bold;
-
-        GameObject titleObj = new GameObject("SaturdayTitle", typeof(RectTransform));
-        titleObj.transform.SetParent(card.transform, false);
-        TextMeshProUGUI titleText = titleObj.AddComponent<TextMeshProUGUI>();
-        StyleBoldTMP(titleText, 38f, new Color(0.059f, 0.090f, 0.165f));
-        titleText.text = "Saturday Bonus!\nPick Your Free Booster";
-        titleText.textWrappingMode = TextWrappingModes.Normal;
-        RectTransform titleRect = titleText.rectTransform;
-        titleRect.anchorMin = new Vector2(0.5f, 0.5f);
-        titleRect.anchorMax = new Vector2(0.5f, 0.5f);
-        titleRect.anchoredPosition = new Vector2(0f, 140f);
-        titleRect.sizeDelta = new Vector2(760f, 108f);
-
-        TextMeshProUGUI subText = CreateHomeText(
-            card.transform, "SaturdaySubtitle", "Choose one booster to unlock for gameplay.",
-            24f, new Color(0.392f, 0.455f, 0.545f), new Vector2(0f, 60f), new Vector2(760f, 40f));
-        subText.fontStyle = FontStyles.Normal;
-
-        Sprite gridChoiceSprite = gridGuideIconSprite != null ? gridGuideIconSprite : gridGuideButtonSprite;
-        CreateSaturdayBoosterOption(
-            card.transform, "SaturdayPickEraserBtn", new Vector2(-198f, -112f),
-            eraserIconSprite, new Color(0.996f, 0.949f, 0.949f), "+1 Eraser",
-            () =>
-            {
-                dailySaturdayModalObj.SetActive(false);
-                GrantDailyReward(false);
-            });
-        CreateSaturdayBoosterOption(
-            card.transform, "SaturdayPickGridBtn", new Vector2(198f, -112f),
-            gridChoiceSprite, new Color(0.937f, 0.965f, 1f), "+1 Grid Guide",
-            () =>
-            {
-                dailySaturdayModalObj.SetActive(false);
-                GrantDailyReward(true);
-            });
-
-        dailySaturdayModalObj.SetActive(false);
-    }
-
-    void CreateSaturdayBoosterOption(
-        Transform parent,
-        string name,
-        Vector2 anchoredPos,
-        Sprite iconSprite,
-        Color circleTint,
-        string titleLabel,
-        System.Action onClick)
-    {
-        GameObject option = new GameObject(
-            name, typeof(RectTransform), typeof(Button), typeof(Image), typeof(Shadow));
-        option.transform.SetParent(parent, false);
-        Image bg = option.GetComponent<Image>();
-        ApplyRoundedRectStyle(bg, dailyFutureCellSprite, 1.5f);
-        bg.color = Color.white;
-        Shadow shadow = option.GetComponent<Shadow>();
-        shadow.effectColor = new Color(0.06f, 0.12f, 0.25f, 0.08f);
-        shadow.effectDistance = new Vector2(0f, -6f);
-        RectTransform optionRect = option.GetComponent<RectTransform>();
-        optionRect.anchorMin = new Vector2(0.5f, 0.5f);
-        optionRect.anchorMax = new Vector2(0.5f, 0.5f);
-        optionRect.anchoredPosition = anchoredPos;
-        optionRect.sizeDelta = new Vector2(360f, 260f);
-
-        GameObject iconPlate = new GameObject("IconPlate", typeof(RectTransform), typeof(Image));
-        iconPlate.transform.SetParent(option.transform, false);
-        Image plateImg = iconPlate.GetComponent<Image>();
-        ApplyCircleStyle(plateImg);
-        plateImg.color = circleTint;
-        plateImg.raycastTarget = false;
-        RectTransform plateRect = iconPlate.GetComponent<RectTransform>();
-        plateRect.anchorMin = new Vector2(0.5f, 0.5f);
-        plateRect.anchorMax = new Vector2(0.5f, 0.5f);
-        plateRect.anchoredPosition = new Vector2(0f, 44f);
-        plateRect.sizeDelta = new Vector2(116f, 116f);
-
-        GameObject iconObj = new GameObject("Icon", typeof(RectTransform), typeof(Image));
-        iconObj.transform.SetParent(iconPlate.transform, false);
-        Image iconImg = iconObj.GetComponent<Image>();
-        iconImg.sprite = iconSprite;
-        iconImg.color = Color.white;
-        iconImg.preserveAspect = true;
-        iconImg.raycastTarget = false;
-        RectTransform iconRect = iconObj.GetComponent<RectTransform>();
-        iconRect.anchorMin = new Vector2(0.5f, 0.5f);
-        iconRect.anchorMax = new Vector2(0.5f, 0.5f);
-        iconRect.anchoredPosition = Vector2.zero;
-        iconRect.sizeDelta = new Vector2(82f, 82f);
-
-        CreateHomeText(
-            option.transform, "Title", titleLabel, 30f,
-            new Color(0.059f, 0.090f, 0.165f), new Vector2(0f, -52f), new Vector2(330f, 44f))
-            .fontStyle = FontStyles.Bold;
-
-        GameObject ctaPill = new GameObject("PickPill", typeof(RectTransform), typeof(Image));
-        ctaPill.transform.SetParent(option.transform, false);
-        Image ctaImg = ctaPill.GetComponent<Image>();
-        ApplyPillStyle(ctaImg, uiPillSprite, 38f);
-        ctaImg.color = new Color(0.937f, 0.965f, 1f);
-        ctaImg.raycastTarget = false;
-        RectTransform ctaRect = ctaPill.GetComponent<RectTransform>();
-        ctaRect.anchorMin = new Vector2(0.5f, 0.5f);
-        ctaRect.anchorMax = new Vector2(0.5f, 0.5f);
-        ctaRect.anchoredPosition = new Vector2(0f, -98f);
-        ctaRect.sizeDelta = new Vector2(200f, 38f);
-        CreateHomeText(
-            ctaPill.transform, "PickText", "Tap to Claim", 20f,
-            new Color(0.145f, 0.388f, 0.922f), Vector2.zero, new Vector2(190f, 34f))
-            .fontStyle = FontStyles.Bold;
-
-        option.GetComponent<Button>().onClick.AddListener(() => onClick?.Invoke());
-    }
-
-    void BuildDailyRewardRevealedModal(Transform canvasTr)
-    {
-        Transform existing = canvasTr.Find("DailyRewardRevealedModal");
-        if (existing != null) Destroy(existing.gameObject);
-
-        dailyRewardRevealedModalObj = new GameObject(
-            "DailyRewardRevealedModal", typeof(RectTransform), typeof(Image));
-        dailyRewardRevealedModalObj.transform.SetParent(canvasTr, false);
-        EnsureRedSunburstBackdrop(dailyRewardRevealedModalObj);
-
-        GameObject card = new GameObject(
-            "RewardRevealedCard", typeof(RectTransform), typeof(Image), typeof(Shadow));
-        card.transform.SetParent(dailyRewardRevealedModalObj.transform, false);
-        Image cardImage = card.GetComponent<Image>();
-        ApplyRoundedRectStyle(cardImage, uiRoundedRectSprite, 1.15f);
-        cardImage.color = Color.white;
-        Shadow shadow = card.GetComponent<Shadow>();
-        shadow.effectColor = new Color(0.06f, 0.12f, 0.25f, 0.18f);
-        shadow.effectDistance = new Vector2(0f, -12f);
-        RectTransform cardRect = card.GetComponent<RectTransform>();
-        cardRect.anchorMin = new Vector2(0.5f, 0.5f);
-        cardRect.anchorMax = new Vector2(0.5f, 0.5f);
-        cardRect.anchoredPosition = Vector2.zero;
-        cardRect.sizeDelta = new Vector2(820f, 680f);
-
-        GameObject iconBox = new GameObject(
-            "RewardIconBox", typeof(RectTransform), typeof(Image));
-        iconBox.transform.SetParent(card.transform, false);
-        dailyRewardModalIconBoxImage = iconBox.GetComponent<Image>();
-        ApplyRoundedRectStyle(dailyRewardModalIconBoxImage, uiRoundedRectSprite, 1.8f);
-        dailyRewardModalIconBoxImage.color = new Color(0.996f, 0.953f, 0.780f);
-        RectTransform iconBoxRect = iconBox.GetComponent<RectTransform>();
-        iconBoxRect.anchorMin = new Vector2(0.5f, 0.5f);
-        iconBoxRect.anchorMax = new Vector2(0.5f, 0.5f);
-        iconBoxRect.anchoredPosition = new Vector2(0f, 168f);
-        iconBoxRect.sizeDelta = new Vector2(160f, 160f);
-
-        GameObject iconObj = new GameObject("RewardSprite", typeof(RectTransform), typeof(Image));
-        iconObj.transform.SetParent(iconBox.transform, false);
-        dailyRewardModalIconImage = iconObj.GetComponent<Image>();
-        dailyRewardModalIconImage.sprite = goldCoinSprite;
-        dailyRewardModalIconImage.color = Color.white;
-        dailyRewardModalIconImage.preserveAspect = true;
-        dailyRewardModalIconImage.raycastTarget = false;
-        RectTransform iconRect = iconObj.GetComponent<RectTransform>();
-        iconRect.anchorMin = new Vector2(0.5f, 0.5f);
-        iconRect.anchorMax = new Vector2(0.5f, 0.5f);
-        iconRect.anchoredPosition = Vector2.zero;
-        iconRect.sizeDelta = new Vector2(104f, 104f);
-
-        GameObject pillObj = new GameObject("ClaimedPill", typeof(RectTransform), typeof(Image));
-        pillObj.transform.SetParent(card.transform, false);
-        Image pillImg = pillObj.GetComponent<Image>();
-        ApplyPillStyle(pillImg, uiPillSprite, 48f);
-        pillImg.color = new Color(0.937f, 0.965f, 1f);
-        RectTransform pillRect = pillObj.GetComponent<RectTransform>();
-        pillRect.anchorMin = new Vector2(0.5f, 0.5f);
-        pillRect.anchorMax = new Vector2(0.5f, 0.5f);
-        pillRect.anchoredPosition = new Vector2(0f, 40f);
-        pillRect.sizeDelta = new Vector2(360f, 48f);
-        CreateHomeText(
-            pillObj.transform, "PillText", "DAILY REWARD CLAIMED", 22f,
-            new Color(0.145f, 0.388f, 0.922f), Vector2.zero, new Vector2(340f, 42f))
-            .fontStyle = FontStyles.Bold;
-
-        dailyRewardModalTitleText = CreateHomeText(
-            card.transform, "RewardTitle", "+100 Coins", 54f,
-            new Color(0.059f, 0.090f, 0.165f), new Vector2(0f, -34f), new Vector2(720f, 74f));
-        dailyRewardModalTitleText.fontStyle = FontStyles.Bold;
-
-        GameObject subObj = new GameObject("RewardSubtitle", typeof(RectTransform));
-        subObj.transform.SetParent(card.transform, false);
-        dailyRewardModalSubtitleText = subObj.AddComponent<TextMeshProUGUI>();
-        StyleBoldTMP(dailyRewardModalSubtitleText, 26f, new Color(0.392f, 0.455f, 0.545f));
-        dailyRewardModalSubtitleText.fontStyle = FontStyles.Normal;
-        dailyRewardModalSubtitleText.textWrappingMode = TextWrappingModes.Normal;
-        RectTransform subRect = dailyRewardModalSubtitleText.rectTransform;
-        subRect.anchorMin = new Vector2(0.5f, 0.5f);
-        subRect.anchorMax = new Vector2(0.5f, 0.5f);
-        subRect.anchoredPosition = new Vector2(0f, -108f);
-        subRect.sizeDelta = new Vector2(720f, 92f);
-
-        GameObject awesomeBtnObj = new GameObject(
-            "AwesomeBtn", typeof(RectTransform), typeof(Button), typeof(Image), typeof(Shadow));
-        awesomeBtnObj.transform.SetParent(card.transform, false);
-        Image awesomeBg = awesomeBtnObj.GetComponent<Image>();
-        ApplyPillStyle(awesomeBg, dailyAwesomeBtnSprite, 112f);
-        awesomeBg.color = Color.white;
-        Shadow awesomeShadow = awesomeBtnObj.GetComponent<Shadow>();
-        awesomeShadow.effectColor = new Color(0.114f, 0.435f, 0.949f, 0.35f);
-        awesomeShadow.effectDistance = new Vector2(0f, -8f);
-        RectTransform awesomeRect = awesomeBtnObj.GetComponent<RectTransform>();
-        awesomeRect.anchorMin = new Vector2(0.5f, 0.5f);
-        awesomeRect.anchorMax = new Vector2(0.5f, 0.5f);
-        awesomeRect.anchoredPosition = new Vector2(0f, -232f);
-        awesomeRect.sizeDelta = new Vector2(700f, 112f);
-
-        CreateHomeText(
-            awesomeBtnObj.transform, "AwesomeText", "Awesome!", 34f,
-            Color.white, Vector2.zero, new Vector2(660f, 80f))
-            .fontStyle = FontStyles.Bold;
-        awesomeBtnObj.GetComponent<Button>().onClick.AddListener(() =>
-        {
-            dailyRewardRevealedModalObj.SetActive(false);
-        });
-
-        dailyRewardRevealedModalObj.SetActive(false);
     }
 
     void OpenDailyRewardsScreen()
@@ -7571,267 +7115,6 @@ public class GameManager : MonoBehaviour
         });
     }
 
-    void BuildProfileModals(Transform parent)
-    {
-        // 1. Shared Info Modal (Help / About / Privacy / Terms)
-        profileInfoModalObj = new GameObject(
-            "ProfileInfoModal", typeof(RectTransform), typeof(Image));
-        profileInfoModalObj.transform.SetParent(parent, false);
-        EnsureRedSunburstBackdrop(profileInfoModalObj);
-
-        GameObject infoCard = CreateCleanWhiteModalCardWithShadow(
-            profileInfoModalObj.transform, "InfoCard", new Vector2(840f, 640f));
-
-        GameObject infoTitleObj = new GameObject("InfoTitle", typeof(RectTransform));
-        infoTitleObj.transform.SetParent(infoCard.transform, false);
-        profileInfoTitleText = infoTitleObj.AddComponent<TextMeshProUGUI>();
-        StyleBoldTMP(profileInfoTitleText, 40f, new Color(0.059f, 0.090f, 0.165f));
-        profileInfoTitleText.alignment = TextAlignmentOptions.MidlineLeft;
-        RectTransform itRt = infoTitleObj.GetComponent<RectTransform>();
-        itRt.anchorMin = new Vector2(0f, 1f);
-        itRt.anchorMax = new Vector2(1f, 1f);
-        itRt.pivot = new Vector2(0.5f, 1f);
-        itRt.anchoredPosition = new Vector2(-36f, -38f);
-        itRt.sizeDelta = new Vector2(-140f, 62f);
-
-        CreateModalCloseButton(infoCard.transform, () => profileInfoModalObj.SetActive(false));
-
-        GameObject infoBodyObj = new GameObject("InfoBody", typeof(RectTransform));
-        infoBodyObj.transform.SetParent(infoCard.transform, false);
-        profileInfoBodyText = infoBodyObj.AddComponent<TextMeshProUGUI>();
-        StyleBoldTMP(profileInfoBodyText, 27f, new Color(0.278f, 0.333f, 0.412f)); // #475569
-        profileInfoBodyText.fontStyle = FontStyles.Normal;
-        profileInfoBodyText.alignment = TextAlignmentOptions.TopLeft;
-        profileInfoBodyText.textWrappingMode = TextWrappingModes.Normal;
-        RectTransform ibRt = infoBodyObj.GetComponent<RectTransform>();
-        ibRt.anchorMin = Vector2.zero;
-        ibRt.anchorMax = Vector2.one;
-        ibRt.offsetMin = new Vector2(46f, 128f);
-        ibRt.offsetMax = new Vector2(-46f, -124f);
-
-        GameObject infoOkBtn = CreatePillButton(
-            infoCard.transform, "InfoCloseBtn", "Got It",
-            new Color(0.145f, 0.388f, 0.922f), Color.white,
-            new Vector2(0f, -242f), new Vector2(740f, 92f), 32f, false);
-        infoOkBtn.GetComponent<Button>().onClick.AddListener(() =>
-        {
-            TriggerHaptic(false);
-            profileInfoModalObj.SetActive(false);
-        });
-        profileInfoModalObj.SetActive(false);
-
-        // 2. Interactive 5-Star Rate Us Modal
-        profileRateModalObj = new GameObject(
-            "ProfileRateModal", typeof(RectTransform), typeof(Image));
-        profileRateModalObj.transform.SetParent(parent, false);
-        EnsureRedSunburstBackdrop(profileRateModalObj);
-
-        GameObject rateCard = CreateCleanWhiteModalCardWithShadow(
-            profileRateModalObj.transform, "RateCard", new Vector2(820f, 520f));
-        CreateModalCloseButton(rateCard.transform, () => profileRateModalObj.SetActive(false));
-
-        TextMeshProUGUI rateTitle = CreateHomeText(
-            rateCard.transform, "RateTitle", "Rate Us", 42f,
-            new Color(0.059f, 0.090f, 0.165f), new Vector2(0f, 182f), new Vector2(680f, 64f));
-        rateTitle.fontStyle = FontStyles.Bold;
-
-        TextMeshProUGUI ratePrompt = CreateHomeText(
-            rateCard.transform, "RatePrompt",
-            "Enjoying Snake Puzzle? Tap a star to rate your experience!", 26f,
-            new Color(0.392f, 0.455f, 0.545f), new Vector2(0f, 108f), new Vector2(720f, 70f));
-        ratePrompt.fontStyle = FontStyles.Normal;
-        ratePrompt.textWrappingMode = TextWrappingModes.Normal;
-
-        GameObject starsRow = new GameObject(
-            "RateStarsRow", typeof(RectTransform), typeof(HorizontalLayoutGroup));
-        starsRow.transform.SetParent(rateCard.transform, false);
-        RectTransform starsRt = starsRow.GetComponent<RectTransform>();
-        starsRt.anchorMin = new Vector2(0.5f, 0.5f);
-        starsRt.anchorMax = new Vector2(0.5f, 0.5f);
-        starsRt.anchoredPosition = new Vector2(0f, -6f);
-        starsRt.sizeDelta = new Vector2(540f, 96f);
-        HorizontalLayoutGroup starsLayout = starsRow.GetComponent<HorizontalLayoutGroup>();
-        starsLayout.childAlignment = TextAnchor.MiddleCenter;
-        starsLayout.spacing = 18f;
-        starsLayout.childControlWidth = false;
-        starsLayout.childControlHeight = false;
-
-        for (int i = 0; i < 5; i++)
-        {
-            int starValue = i + 1;
-            GameObject starBtn = new GameObject(
-                $"RateStar_{starValue}", typeof(RectTransform), typeof(Button), typeof(Image));
-            starBtn.transform.SetParent(starsRow.transform, false);
-            starBtn.GetComponent<RectTransform>().sizeDelta = new Vector2(84f, 84f);
-            Image starImg = starBtn.GetComponent<Image>();
-            starImg.sprite = winStarSprite;
-            starImg.color = new Color(0.796f, 0.835f, 0.882f); // #CBD5E1
-            starImg.preserveAspect = true;
-            profileRateStarImages[i] = starImg;
-
-            starBtn.GetComponent<Button>().onClick.AddListener(() =>
-            {
-                TriggerHaptic(false);
-                profileSelectedRating = starValue;
-                RefreshRateStarsVisual();
-            });
-        }
-
-        GameObject submitRateBtn = CreatePillButton(
-            rateCard.transform, "SubmitRateBtn", "Submit Rating",
-            new Color(0.145f, 0.388f, 0.922f), Color.white,
-            new Vector2(0f, -158f), new Vector2(700f, 102f), 32f, false);
-        submitRateBtn.GetComponent<Button>().onClick.AddListener(() =>
-        {
-            TriggerHaptic(false);
-            if (profileSelectedRating > 0)
-            {
-                PlayerPrefs.SetInt("Profile_UserRating", profileSelectedRating);
-                PlayerPrefs.Save();
-            }
-            profileRateModalObj.SetActive(false);
-            ShowProfileToast(profileSelectedRating > 0
-                ? $"Thanks for rating {profileSelectedRating}*!"
-                : "Thanks for your feedback!");
-        });
-        profileRateModalObj.SetActive(false);
-
-        // 3. Write Us Modal with TMP_InputField
-        profileWriteModalObj = new GameObject(
-            "ProfileWriteModal", typeof(RectTransform), typeof(Image));
-        profileWriteModalObj.transform.SetParent(parent, false);
-        EnsureRedSunburstBackdrop(profileWriteModalObj);
-
-        GameObject writeCard = CreateCleanWhiteModalCardWithShadow(
-            profileWriteModalObj.transform, "WriteCard", new Vector2(840f, 640f));
-        CreateModalCloseButton(writeCard.transform, () => profileWriteModalObj.SetActive(false));
-
-        TextMeshProUGUI writeTitle = CreateHomeText(
-            writeCard.transform, "WriteTitle", "Write Us", 42f,
-            new Color(0.059f, 0.090f, 0.165f), new Vector2(0f, 240f), new Vector2(680f, 64f));
-        writeTitle.fontStyle = FontStyles.Bold;
-
-        TextMeshProUGUI writePrompt = CreateHomeText(
-            writeCard.transform, "WritePrompt",
-            "Have a question, bug report, or feedback? Send us a message.", 25f,
-            new Color(0.392f, 0.455f, 0.545f), new Vector2(0f, 174f), new Vector2(730f, 60f));
-        writePrompt.fontStyle = FontStyles.Normal;
-        writePrompt.textWrappingMode = TextWrappingModes.Normal;
-
-        Sprite inputBgSprite = CreateRoundedBoxSprite(
-            256, 256, 44f,
-            new Color(0.973f, 0.980f, 0.988f),
-            new Color(0.973f, 0.980f, 0.988f),
-            new Color(0.796f, 0.835f, 0.882f), 2f, false);
-        GameObject inputObj = new GameObject(
-            "FeedbackInputField", typeof(RectTransform), typeof(Image), typeof(TMP_InputField));
-        inputObj.transform.SetParent(writeCard.transform, false);
-        Image inputBg = inputObj.GetComponent<Image>();
-        ApplyRoundedRectStyle(inputBg, inputBgSprite, 2.0f);
-        inputBg.color = Color.white;
-        RectTransform inputRt = inputObj.GetComponent<RectTransform>();
-        inputRt.anchorMin = new Vector2(0.5f, 0.5f);
-        inputRt.anchorMax = new Vector2(0.5f, 0.5f);
-        inputRt.anchoredPosition = new Vector2(0f, 2f);
-        inputRt.sizeDelta = new Vector2(740f, 240f);
-
-        GameObject textArea = new GameObject(
-            "TextArea", typeof(RectTransform), typeof(RectMask2D));
-        textArea.transform.SetParent(inputObj.transform, false);
-        RectTransform areaRt = textArea.GetComponent<RectTransform>();
-        areaRt.anchorMin = Vector2.zero;
-        areaRt.anchorMax = Vector2.one;
-        areaRt.offsetMin = new Vector2(24f, 18f);
-        areaRt.offsetMax = new Vector2(-24f, -18f);
-
-        GameObject phObj = new GameObject("Placeholder", typeof(RectTransform));
-        phObj.transform.SetParent(textArea.transform, false);
-        TextMeshProUGUI phTmp = phObj.AddComponent<TextMeshProUGUI>();
-        phTmp.text = "Type your message here...";
-        StyleBoldTMP(phTmp, 26f, new Color(0.580f, 0.639f, 0.722f));
-        phTmp.fontStyle = FontStyles.Normal;
-        phTmp.alignment = TextAlignmentOptions.TopLeft;
-        phTmp.textWrappingMode = TextWrappingModes.Normal;
-        RectTransform phRt = phTmp.rectTransform;
-        phRt.anchorMin = Vector2.zero;
-        phRt.anchorMax = Vector2.one;
-        phRt.sizeDelta = Vector2.zero;
-
-        GameObject valObj = new GameObject("Text", typeof(RectTransform));
-        valObj.transform.SetParent(textArea.transform, false);
-        TextMeshProUGUI valTmp = valObj.AddComponent<TextMeshProUGUI>();
-        StyleBoldTMP(valTmp, 26f, new Color(0.118f, 0.161f, 0.231f));
-        valTmp.fontStyle = FontStyles.Normal;
-        valTmp.alignment = TextAlignmentOptions.TopLeft;
-        valTmp.textWrappingMode = TextWrappingModes.Normal;
-        RectTransform valRt = valTmp.rectTransform;
-        valRt.anchorMin = Vector2.zero;
-        valRt.anchorMax = Vector2.one;
-        valRt.sizeDelta = Vector2.zero;
-
-        profileFeedbackInput = inputObj.GetComponent<TMP_InputField>();
-        profileFeedbackInput.textViewport = areaRt;
-        profileFeedbackInput.textComponent = valTmp;
-        profileFeedbackInput.placeholder = phTmp;
-        profileFeedbackInput.fontAsset = valTmp.font != null ? valTmp.font : TMP_Settings.defaultFontAsset;
-        profileFeedbackInput.pointSize = 26f;
-        profileFeedbackInput.lineType = TMP_InputField.LineType.MultiLineNewline;
-        profileFeedbackInput.characterLimit = 400;
-        profileFeedbackInput.customCaretColor = true;
-        profileFeedbackInput.caretColor = new Color(0.145f, 0.388f, 0.922f);
-        profileFeedbackInput.selectionColor = new Color(0.145f, 0.388f, 0.922f, 0.25f);
-
-        GameObject sendBtn = CreatePillButton(
-            writeCard.transform, "SendFeedbackBtn", "Send Message",
-            new Color(0.145f, 0.388f, 0.922f), Color.white,
-            new Vector2(0f, -206f), new Vector2(740f, 102f), 32f, false);
-        sendBtn.GetComponent<Button>().onClick.AddListener(() =>
-        {
-            TriggerHaptic(false);
-            string msg = profileFeedbackInput != null ? profileFeedbackInput.text.Trim() : string.Empty;
-            if (string.IsNullOrEmpty(msg))
-            {
-                ShowProfileToast("Please enter a message first.");
-                return;
-            }
-            if (profileFeedbackInput != null)
-                profileFeedbackInput.text = string.Empty;
-            profileWriteModalObj.SetActive(false);
-            ShowProfileToast("Message sent! Support will reply soon.");
-        });
-        profileWriteModalObj.SetActive(false);
-
-        // 4. Profile Confirmation Toast
-        profileToastObj = new GameObject(
-            "ProfileToast", typeof(RectTransform), typeof(Image), typeof(Shadow));
-        profileToastObj.transform.SetParent(parent, false);
-        Image toastBg = profileToastObj.GetComponent<Image>();
-        ApplyPillStyle(toastBg, uiPillSprite, 76f);
-        toastBg.color = new Color(0.059f, 0.090f, 0.165f, 0.96f); // #0F172A
-        toastBg.raycastTarget = false;
-        Shadow toastSh = profileToastObj.GetComponent<Shadow>();
-        toastSh.effectColor = new Color(0f, 0f, 0f, 0.28f);
-        toastSh.effectDistance = new Vector2(0f, -8f);
-        RectTransform toastRt = profileToastObj.GetComponent<RectTransform>();
-        toastRt.anchorMin = new Vector2(0.5f, 0f);
-        toastRt.anchorMax = new Vector2(0.5f, 0f);
-        toastRt.pivot = new Vector2(0.5f, 0f);
-        toastRt.anchoredPosition = new Vector2(0f, 196f);
-        toastRt.sizeDelta = new Vector2(680f, 76f);
-
-        GameObject ptObj = new GameObject("ProfileToastText", typeof(RectTransform));
-        ptObj.transform.SetParent(profileToastObj.transform, false);
-        profileToastText = ptObj.AddComponent<TextMeshProUGUI>();
-        StyleBoldTMP(profileToastText, 26f, Color.white);
-        profileToastText.raycastTarget = false;
-        RectTransform ptRt = ptObj.GetComponent<RectTransform>();
-        ptRt.anchorMin = Vector2.zero;
-        ptRt.anchorMax = Vector2.one;
-        ptRt.offsetMin = new Vector2(20f, 0f);
-        ptRt.offsetMax = new Vector2(-20f, 0f);
-        profileToastObj.SetActive(false);
-    }
-
     void OpenProfileScreen()
     {
         StopBoardIntroIfRunning();
@@ -7891,17 +7174,6 @@ public class GameManager : MonoBehaviour
         RefreshRateStarsVisual();
         profileRateModalObj.SetActive(true);
         profileRateModalObj.transform.SetAsLastSibling();
-    }
-
-    void RefreshRateStarsVisual()
-    {
-        Color amber = new Color(0.984f, 0.749f, 0.141f); // #FBBF24
-        Color inactive = new Color(0.796f, 0.835f, 0.882f); // #CBD5E1
-        for (int i = 0; i < profileRateStarImages.Length; i++)
-        {
-            if (profileRateStarImages[i] != null)
-                profileRateStarImages[i].color = (i + 1) <= profileSelectedRating ? amber : inactive;
-        }
     }
 
     void OpenProfileWriteModal()
@@ -8445,35 +7717,40 @@ public class GameManager : MonoBehaviour
         Sprite rewardSprite;
         bool isCoinReward = false;
 
+        string rewardChoice = "coins";
         switch (now.DayOfWeek)
         {
             case System.DayOfWeek.Monday:
-                AddCoins(100);
+                AddCoins(100, EconomySources.DailyCalendar, dateKey);
                 rewardTitle = "+100 Coins";
                 rewardSubtitle = "Added to your coin wallet!";
                 rewardSprite = goldCoinSprite;
                 isCoinReward = true;
+                rewardChoice = "coins_100";
                 break;
             case System.DayOfWeek.Tuesday:
-                AddCoins(150);
+                AddCoins(150, EconomySources.DailyCalendar, dateKey);
                 rewardTitle = "+150 Coins";
                 rewardSubtitle = "Added to your coin wallet!";
                 rewardSprite = goldCoinSprite;
                 isCoinReward = true;
+                rewardChoice = "coins_150";
                 break;
             case System.DayOfWeek.Wednesday:
-                AddCoins(200);
+                AddCoins(200, EconomySources.DailyCalendar, dateKey);
                 rewardTitle = "+200 Coins";
                 rewardSubtitle = "Added to your coin wallet!";
                 rewardSprite = goldCoinSprite;
                 isCoinReward = true;
+                rewardChoice = "coins_200";
                 break;
             case System.DayOfWeek.Thursday:
-                AddCoins(250);
+                AddCoins(250, EconomySources.DailyCalendar, dateKey);
                 rewardTitle = "+250 Coins";
                 rewardSubtitle = "Added to your coin wallet!";
                 rewardSprite = goldCoinSprite;
                 isCoinReward = true;
+                rewardChoice = "coins_250";
                 break;
             case System.DayOfWeek.Friday:
                 remainingHints++;
@@ -8483,6 +7760,7 @@ public class GameManager : MonoBehaviour
                 rewardTitle = "+1 Free Hint";
                 rewardSubtitle = "Added to your Hint booster inventory!";
                 rewardSprite = hintIconSprite;
+                rewardChoice = "hint";
                 break;
             case System.DayOfWeek.Saturday:
                 if (chooseGridOnSaturday)
@@ -8492,6 +7770,7 @@ public class GameManager : MonoBehaviour
                     rewardSubtitle = "Added to your Grid Guide booster inventory!";
                     rewardSprite = gridGuideIconSprite != null ? gridGuideIconSprite : gridGuideButtonSprite;
                     PlayerPrefs.SetString("DailyReward_SaturdayChoice_" + dateKey, "Grid");
+                    rewardChoice = "grid_guide";
                 }
                 else
                 {
@@ -8501,17 +7780,19 @@ public class GameManager : MonoBehaviour
                     rewardSubtitle = "Added to your Eraser booster inventory!";
                     rewardSprite = eraserIconSprite;
                     PlayerPrefs.SetString("DailyReward_SaturdayChoice_" + dateKey, "Eraser");
+                    rewardChoice = "eraser";
                 }
                 SaveProgress();
                 UpdateCoinAndHintUI();
                 RefreshBoosterBadges();
                 break;
             default:
-                AddCoins(500);
+                AddCoins(500, EconomySources.DailyCalendar, dateKey);
                 rewardTitle = "+500 Coins";
                 rewardSubtitle = "Sunday mega coin bonus!";
                 rewardSprite = goldCoinSprite;
                 isCoinReward = true;
+                rewardChoice = "coins_500";
                 break;
         }
 
@@ -8527,7 +7808,7 @@ public class GameManager : MonoBehaviour
         if (completedSevenDayGoal)
         {
             PlayerPrefs.SetInt(PrefDailyStreakGoalCycleKey, nextStreak / DAILY_STREAK_GOAL_DAYS);
-            AddCoins(DAILY_STREAK_MILESTONE_COINS);
+            AddCoins(DAILY_STREAK_MILESTONE_COINS, EconomySources.DailyStreakBonus, $"streak_{nextStreak}");
             remainingHints++;
             rewardEraserCount++;
             PlayerPrefs.SetInt(PrefCleanCountKey, rewardEraserCount);
@@ -8539,6 +7820,13 @@ public class GameManager : MonoBehaviour
         PlayerPrefs.SetString("DailyReward_ClaimedLabel_" + dateKey, rewardTitle);
         PlayerPrefs.Save();
 
+        AnalyticsRuntime.Current.TrackEvent(AnalyticsEvents.DailyRewardClaimed, new Dictionary<string, object>
+        {
+            { AnalyticsParams.DayOfMonth, now.Day },
+            { AnalyticsParams.StreakCount, nextStreak },
+            { AnalyticsParams.RewardChoice, rewardChoice }
+        });
+
         UpdateCoinAndHintUI();
         RefreshBoosterBadges();
         RefreshHomeDashboard();
@@ -8546,26 +7834,6 @@ public class GameManager : MonoBehaviour
         RefreshProfileScreen();
         PlayCoinSound();
         ShowDailyRewardRevealedModal(rewardTitle, rewardSubtitle, rewardSprite, isCoinReward);
-    }
-
-    void ShowDailyRewardRevealedModal(string title, string subtitle, Sprite sprite, bool isCoinReward)
-    {
-        if (dailyRewardRevealedModalObj == null)
-            return;
-
-        if (dailyRewardModalTitleText != null)
-            dailyRewardModalTitleText.text = title;
-        if (dailyRewardModalSubtitleText != null)
-            dailyRewardModalSubtitleText.text = subtitle;
-        if (dailyRewardModalIconImage != null)
-            dailyRewardModalIconImage.sprite = sprite;
-        if (dailyRewardModalIconBoxImage != null)
-            dailyRewardModalIconBoxImage.color = isCoinReward
-                ? new Color(0.996f, 0.953f, 0.780f)
-                : new Color(0.937f, 0.965f, 1f);
-
-        dailyRewardRevealedModalObj.SetActive(true);
-        dailyRewardRevealedModalObj.transform.SetAsLastSibling();
     }
 
     void RemoveScreenPlaceholder(Transform canvasTr, string title)
@@ -8588,58 +7856,6 @@ public class GameManager : MonoBehaviour
         }
     }
 
-    void BuildGetFreeCoinsModal(Transform canvasTr)
-    {
-        getFreeCoinsModalObj = new GameObject(
-            "GetFreeCoinsModal", typeof(RectTransform), typeof(Image));
-        getFreeCoinsModalObj.transform.SetParent(canvasTr, false);
-        EnsureRedSunburstBackdrop(getFreeCoinsModalObj);
-
-        GameObject card = new GameObject(
-            "GetFreeCoinsCard", typeof(RectTransform), typeof(Image), typeof(Shadow), typeof(Outline));
-        card.transform.SetParent(getFreeCoinsModalObj.transform, false);
-        Image cardImage = card.GetComponent<Image>();
-        ApplyRoundedRectStyle(cardImage, uiRoundedRectSprite, 1.15f);
-        cardImage.color = Color.white;
-        Outline cardOutline = card.GetComponent<Outline>();
-        cardOutline.effectColor = new Color(0.886f, 0.910f, 0.941f, 0.75f);
-        cardOutline.effectDistance = new Vector2(1.5f, -1.5f);
-        Shadow shadow = card.GetComponent<Shadow>();
-        shadow.effectColor = new Color(0.06f, 0.12f, 0.25f, 0.16f);
-        shadow.effectDistance = new Vector2(0f, -10f);
-        RectTransform cardRect = card.GetComponent<RectTransform>();
-        cardRect.anchorMin = new Vector2(0.5f, 0.5f);
-        cardRect.anchorMax = cardRect.anchorMin;
-        cardRect.sizeDelta = new Vector2(800f, 600f);
-
-        CreateHomeText(card.transform, "GetFreeCoinsTitle", "Get Free Coins", 44f,
-            new Color(0.06f, 0.10f, 0.17f), new Vector2(0f, 205f), new Vector2(680f, 68f))
-            .fontStyle = FontStyles.Bold;
-        CreateModalCloseButton(card.transform, () => getFreeCoinsModalObj.SetActive(false));
-        CreateCoinIcon(card.transform, "RewardCoinIcon", new Vector2(0.5f, 0.5f),
-            new Vector2(-90f, 92f), new Vector2(72f, 72f));
-        CreateHomeText(card.transform, "FreeCoinsAmount", "+100 Coins", 36f,
-            new Color(0.12f, 0.17f, 0.25f), new Vector2(92f, 92f), new Vector2(310f, 58f))
-            .fontStyle = FontStyles.Bold;
-        CreateHomeText(card.transform, "FreeCoinsDescription",
-            "Watch a reward ad to add coins to your wallet.", 24f,
-            new Color(0.39f, 0.45f, 0.54f), new Vector2(0f, 12f), new Vector2(680f, 58f));
-        GameObject rewardButton = CreatePillButton(
-            card.transform, "FreeCoinsRewardAdButton", "Watch Reward Ad",
-            new Color(0.063f, 0.725f, 0.506f), Color.white,
-            new Vector2(0f, -102f), new Vector2(650f, 105f), 34f, true);
-        rewardButton.GetComponent<Button>().onClick.AddListener(() =>
-        {
-            PlaySimulatedVideoAd(() =>
-            {
-                AddCoins(100);
-                PlayCoinSound();
-                getFreeCoinsModalObj.SetActive(false);
-            });
-        });
-        getFreeCoinsModalObj.SetActive(false);
-    }
-
     void OpenGetFreeCoinsModal()
     {
         isPaused = true;
@@ -8647,6 +7863,7 @@ public class GameManager : MonoBehaviour
         {
             getFreeCoinsModalObj.SetActive(true);
             getFreeCoinsModalObj.transform.SetAsLastSibling();
+            TrackAdOfferOpened(AdPlacements.FreeCoins);
         }
     }
 
@@ -8662,74 +7879,6 @@ public class GameManager : MonoBehaviour
             hasStartedCurrentCampaignSession = true;
             LoadLevel(currentLevel);
         }
-    }
-
-    void ShowHomeNotice(string title, string message)
-    {
-        if (homeNoticeModalObj == null)
-            return;
-        homeNoticeTitleText.text = title;
-        homeNoticeMessageText.text = message;
-        bool showCoin = title == "Free Gift";
-        if (homeNoticeCoinImage != null)
-            homeNoticeCoinImage.gameObject.SetActive(showCoin);
-        RectTransform messageRect = homeNoticeMessageText.GetComponent<RectTransform>();
-        messageRect.anchoredPosition = new Vector2(showCoin ? 45f : 0f, 10f);
-        messageRect.sizeDelta = new Vector2(showCoin ? 560f : 680f, 100f);
-        homeNoticeModalObj.SetActive(true);
-        homeNoticeModalObj.transform.SetAsLastSibling();
-    }
-
-    void BuildHomeNoticeModal(Transform canvasTr)
-    {
-        Transform existing = canvasTr.Find("HomeNoticeModal");
-        if (existing != null) Destroy(existing.gameObject);
-
-        homeNoticeModalObj = new GameObject(
-            "HomeNoticeModal", typeof(RectTransform), typeof(Image));
-        homeNoticeModalObj.transform.SetParent(canvasTr, false);
-        EnsureRedSunburstBackdrop(homeNoticeModalObj);
-
-        GameObject card = new GameObject("NoticeCard", typeof(RectTransform), typeof(Image), typeof(Shadow), typeof(Outline));
-        card.transform.SetParent(homeNoticeModalObj.transform, false);
-        Image cardImage = card.GetComponent<Image>();
-        ApplyRoundedRectStyle(cardImage, uiRoundedRectSprite, 1.15f);
-        cardImage.color = Color.white;
-        Outline cardOutline = card.GetComponent<Outline>();
-        cardOutline.effectColor = new Color(0.886f, 0.910f, 0.941f, 0.75f);
-        cardOutline.effectDistance = new Vector2(1.5f, -1.5f);
-        Shadow cardShadow = card.GetComponent<Shadow>();
-        cardShadow.effectColor = new Color(0.06f, 0.12f, 0.25f, 0.16f);
-        cardShadow.effectDistance = new Vector2(0f, -10f);
-        RectTransform cardRect = card.GetComponent<RectTransform>();
-        cardRect.anchorMin = new Vector2(0.5f, 0.5f);
-        cardRect.anchorMax = new Vector2(0.5f, 0.5f);
-        cardRect.anchoredPosition = Vector2.zero;
-        cardRect.sizeDelta = new Vector2(780f, 440f);
-
-        homeNoticeTitleText = CreateHomeText(card.transform, "NoticeTitle", "Coming Soon", 54f,
-            new Color(0.12f, 0.18f, 0.29f), new Vector2(0f, 118f), new Vector2(690f, 80f));
-        homeNoticeMessageText = CreateHomeText(card.transform, "NoticeMessage", "This feature is coming soon.",
-            32f, new Color(0.38f, 0.44f, 0.54f), new Vector2(0f, 10f), new Vector2(680f, 100f));
-        GameObject noticeCoinObject = new GameObject(
-            "RewardCoinIcon", typeof(RectTransform), typeof(Image));
-        noticeCoinObject.transform.SetParent(card.transform, false);
-        homeNoticeCoinImage = noticeCoinObject.GetComponent<Image>();
-        homeNoticeCoinImage.sprite = goldCoinSprite;
-        homeNoticeCoinImage.color = Color.white;
-        homeNoticeCoinImage.preserveAspect = true;
-        homeNoticeCoinImage.raycastTarget = false;
-        RectTransform noticeCoinRect = noticeCoinObject.GetComponent<RectTransform>();
-        noticeCoinRect.anchorMin = new Vector2(0.5f, 0.5f);
-        noticeCoinRect.anchorMax = new Vector2(0.5f, 0.5f);
-        noticeCoinRect.anchoredPosition = new Vector2(-285f, 10f);
-        noticeCoinRect.sizeDelta = new Vector2(48f, 48f);
-        noticeCoinObject.SetActive(false);
-        GameObject closeButton = CreatePillButton(card.transform, "NoticeCloseButton", "Got it",
-            new Color(0.20f, 0.43f, 0.91f), Color.white, new Vector2(0f, -135f),
-            new Vector2(470f, 92f), 36f, false);
-        closeButton.GetComponent<Button>().onClick.AddListener(() => homeNoticeModalObj.SetActive(false));
-        homeNoticeModalObj.SetActive(false);
     }
 
     void BuildChallengesScreen(Transform canvasTr)
@@ -9212,6 +8361,36 @@ public class GameManager : MonoBehaviour
         SetUniformProgressBarFill(progFillImg, 0f);
         progressWrap.SetActive(false);
 
+        // Sleek translucent 15-level milestone tracker pill (visible ONLY on current +15 target card)
+        GameObject milestoneTrackerObj = new GameObject(
+            "MilestoneTrackerPill", typeof(RectTransform), typeof(Image));
+        milestoneTrackerObj.transform.SetParent(card.transform, false);
+        Image milestoneBg = milestoneTrackerObj.GetComponent<Image>();
+        ApplyPillStyle(milestoneBg, uiPillSprite, 44f);
+        milestoneBg.color = new Color(0f, 0f, 0f, 0.24f);
+        milestoneBg.raycastTarget = false;
+        RectTransform milestoneTrackerRect = milestoneTrackerObj.GetComponent<RectTransform>();
+        milestoneTrackerRect.anchorMin = new Vector2(0f, 0f);
+        milestoneTrackerRect.anchorMax = new Vector2(1f, 0f);
+        milestoneTrackerRect.pivot = new Vector2(0.5f, 0f);
+        milestoneTrackerRect.offsetMin = new Vector2(40f, 54f);
+        milestoneTrackerRect.offsetMax = new Vector2(-308f, 98f);
+        TextMeshProUGUI milestoneTrackerText = CreateHomeText(
+            milestoneTrackerObj.transform, "MilestoneTrackerText", string.Empty, 20f,
+            new Color(0.969f, 0.988f, 1f), Vector2.zero, Vector2.zero);
+        milestoneTrackerText.fontStyle = FontStyles.Bold;
+        milestoneTrackerText.alignment = TextAlignmentOptions.Center;
+        milestoneTrackerText.textWrappingMode = TextWrappingModes.NoWrap;
+        milestoneTrackerText.enableAutoSizing = true;
+        milestoneTrackerText.fontSizeMin = 15f;
+        milestoneTrackerText.fontSizeMax = 20f;
+        RectTransform milestoneTxtRt = milestoneTrackerText.rectTransform;
+        milestoneTxtRt.anchorMin = Vector2.zero;
+        milestoneTxtRt.anchorMax = Vector2.one;
+        milestoneTxtRt.offsetMin = new Vector2(16f, 0f);
+        milestoneTxtRt.offsetMax = new Vector2(-16f, 0f);
+        milestoneTrackerObj.SetActive(false);
+
         // Daily countdown hint shown bottom-left when Daily is not mid-run
         TextMeshProUGUI dailyResetHintText = null;
         if (mode == ChallengeMode.Daily)
@@ -9359,10 +8538,14 @@ public class GameManager : MonoBehaviour
             inProgressBadgeObj = inProgressBadge,
             inProgressBadgeBg = inProgressBg,
             inProgressBadgeText = inProgressText,
+            inProgressDotImg = dotImg,
             progressWrapObj = progressWrap,
             progressFillImage = progFillImg,
             progressCountText = progressCountText,
             progressStatusText = progressStatusText,
+            milestoneTrackerObj = milestoneTrackerObj,
+            milestoneTrackerRect = milestoneTrackerRect,
+            milestoneTrackerText = milestoneTrackerText,
             dailyResetHintText = dailyResetHintText,
             accentTextColor = accentTextColor
         };
@@ -9436,12 +8619,43 @@ public class GameManager : MonoBehaviour
         if (HasSavedChallengeRun(mode) && ResumeSavedChallengeRun(mode))
             return;
 
-        if (mode == ChallengeMode.Daily && !HasClaimedFreeDailyRunToday(System.DateTime.Now))
+        if (mode == ChallengeMode.Daily)
         {
-            isCurrentChallengeUnlocked = true;
-            SaveProgress();
-            StartChallengeGameplay(true, ChallengeMode.Daily);
+            if (!HasClaimedFreeDailyRunToday(System.DateTime.Now))
+            {
+                isCurrentChallengeUnlocked = true;
+                SaveProgress();
+                pendingAnalyticsChallengeEntry = "free_daily";
+                StartChallengeGameplay(true, ChallengeMode.Daily);
+                return;
+            }
+
+            OpenChallengeFreshEntryModal(mode);
             return;
+        }
+
+        if (mode == ChallengeMode.OneMinuteRush || mode == ChallengeMode.ZeroHearts)
+        {
+            bool isZeroHearts = mode == ChallengeMode.ZeroHearts;
+            if (ChallengeOnboardingModals.TryConsumeModeFreeEntryTicket(isZeroHearts))
+            {
+                isCurrentChallengeUnlocked = true;
+                SaveProgress();
+                RefreshChallengeCardsUI();
+                pendingAnalyticsChallengeEntry = "free_milestone_ticket";
+                StartChallengeGameplay(true, mode);
+                return;
+            }
+
+            if (ChallengeOnboardingModals.TryConsumeStarterFreeEntry())
+            {
+                isCurrentChallengeUnlocked = true;
+                SaveProgress();
+                RefreshChallengeCardsUI();
+                pendingAnalyticsChallengeEntry = "free_starter";
+                StartChallengeGameplay(true, mode);
+                return;
+            }
         }
 
         OpenChallengeFreshEntryModal(mode);
@@ -9455,6 +8669,7 @@ public class GameManager : MonoBehaviour
         {
             isCurrentChallengeUnlocked = true;
             SaveProgress();
+            pendingAnalyticsChallengeEntry = "free_daily";
             StartChallengeGameplay(true, ChallengeMode.Daily);
             return;
         }
@@ -9465,6 +8680,12 @@ public class GameManager : MonoBehaviour
             RefreshChallengeEntryModal();
             challengeEntryModalObj.SetActive(true);
             challengeEntryModalObj.transform.SetAsLastSibling();
+            AnalyticsRuntime.Current.TrackEvent(AnalyticsEvents.ChallengeEntryPrompt, new Dictionary<string, object>
+            {
+                { AnalyticsParams.ChallengeMode, mode.ToString() },
+                { AnalyticsParams.RequirePayment, requirePaymentForNewGame }
+            });
+            TrackAdOfferOpened(AdPlacements.ChallengeUnlock);
         }
     }
 
@@ -9534,7 +8755,10 @@ public class GameManager : MonoBehaviour
         {
             if (sc == null || sc.isCleared || sc.gridCells == null || sc.gridCells.Count < 2)
                 continue;
-            SavedCampaignSnake sData = new SavedCampaignSnake();
+            SavedCampaignSnake sData = new SavedCampaignSnake
+            {
+                isGoldenPower = sc.isGoldenPowerSnake
+            };
             foreach (Vector2Int c in sc.gridCells)
             {
                 sData.coords.Add(c.x);
@@ -9758,6 +8982,7 @@ public class GameManager : MonoBehaviour
         UpdateBoosterBarVisibility();
         ConfigureBoardBoundsAndCamera(true);
         RefreshGameplayBannerVisibility();
+        TrackLevelStarted("same_board", "retry_same_board");
     }
 
     bool TryGetSavedChallengeSnapshot(ChallengeMode mode, out ChallengeLevelSnapshot snapshot)
@@ -9819,6 +9044,12 @@ public class GameManager : MonoBehaviour
         System.TimeSpan resetSpan = now.Date.AddDays(1) - now;
         string resetLabel = $"Resets in {(int)resetSpan.TotalHours}h {resetSpan.Minutes:00}m";
 
+        int nextMilestoneLevel = ChallengeOnboardingModals.GetNextMilestoneLevel();
+        ChallengeMode nextMilestoneTargetMode = ChallengeOnboardingModals.IsZeroHeartsMilestoneTarget(nextMilestoneLevel)
+            ? ChallengeMode.ZeroHearts
+            : ChallengeMode.OneMinuteRush;
+        int completedMainLevels = GetHighestCompletedMainLevel();
+
         foreach (KeyValuePair<ChallengeMode, ChallengeCardUiRefs> kv in challengeCardUiRefs)
         {
             ChallengeMode mode = kv.Key;
@@ -9833,17 +9064,65 @@ public class GameManager : MonoBehaviour
             }
 
             bool hasSaved = TryGetSavedChallengeSnapshot(mode, out ChallengeLevelSnapshot snap);
+            bool hasModeFreeTicket = (mode == ChallengeMode.OneMinuteRush || mode == ChallengeMode.ZeroHearts)
+                && ChallengeOnboardingModals.GetModeFreeEntryTickets(mode == ChallengeMode.ZeroHearts) > 0;
 
             if (refs.inProgressBadgeObj != null)
-                refs.inProgressBadgeObj.SetActive(hasSaved);
+                refs.inProgressBadgeObj.SetActive(hasSaved || hasModeFreeTicket);
             if (hasSaved)
             {
                 if (refs.inProgressBadgeBg != null)
                     refs.inProgressBadgeBg.color = new Color(0.996f, 0.953f, 0.780f, 0.98f);
+                if (refs.inProgressDotImg != null)
+                {
+                    refs.inProgressDotImg.color = mode == ChallengeMode.ZeroHearts
+                        ? new Color(0.957f, 0.247f, 0.369f)
+                        : new Color(0.961f, 0.620f, 0.043f);
+                }
                 if (refs.inProgressBadgeText != null)
                 {
                     refs.inProgressBadgeText.text = "IN PROGRESS";
                     refs.inProgressBadgeText.color = new Color(0.573f, 0.251f, 0.055f);
+                }
+            }
+            else if (hasModeFreeTicket)
+            {
+                if (refs.inProgressBadgeBg != null)
+                    refs.inProgressBadgeBg.color = new Color(0.863f, 0.988f, 0.906f, 0.98f); // #DCFCE7
+                if (refs.inProgressDotImg != null)
+                    refs.inProgressDotImg.color = new Color(0.063f, 0.725f, 0.506f); // #10B981
+                if (refs.inProgressBadgeText != null)
+                {
+                    refs.inProgressBadgeText.text = "FREE ENTRY READY";
+                    refs.inProgressBadgeText.color = new Color(0.086f, 0.396f, 0.204f); // #166534
+                }
+            }
+
+            if (refs.milestoneTrackerObj != null)
+            {
+                bool showTracker = mode == nextMilestoneTargetMode;
+                refs.milestoneTrackerObj.SetActive(showTracker);
+                if (showTracker)
+                {
+                    if (refs.milestoneTrackerRect != null)
+                    {
+                        if (hasSaved)
+                        {
+                            refs.milestoneTrackerRect.offsetMin = new Vector2(40f, 218f);
+                            refs.milestoneTrackerRect.offsetMax = new Vector2(-40f, 260f);
+                        }
+                        else
+                        {
+                            refs.milestoneTrackerRect.offsetMin = new Vector2(40f, 54f);
+                            refs.milestoneTrackerRect.offsetMax = new Vector2(-308f, 98f);
+                        }
+                    }
+                    if (refs.milestoneTrackerText != null)
+                    {
+                        int clampedCompleted = Mathf.Min(completedMainLevels, nextMilestoneLevel);
+                        refs.milestoneTrackerText.text =
+                            $"Complete Level {nextMilestoneLevel} for Free Entry ({clampedCompleted}/{nextMilestoneLevel})";
+                    }
                 }
             }
 
@@ -10108,162 +9387,6 @@ public class GameManager : MonoBehaviour
         return true;
     }
 
-    void BuildDailyChallengeEntryModal(Transform canvasTr)
-    {
-        Transform existing = canvasTr.Find("DailyChallengeEntryModal");
-        if (existing != null) Destroy(existing.gameObject);
-
-        challengeEntryModalObj = new GameObject(
-            "DailyChallengeEntryModal", typeof(RectTransform), typeof(Image));
-        challengeEntryModalObj.transform.SetParent(canvasTr, false);
-        EnsureRedSunburstBackdrop(challengeEntryModalObj);
-
-        GameObject card = new GameObject(
-            "ChallengeEntryCard", typeof(RectTransform), typeof(Image), typeof(Shadow), typeof(Outline));
-        card.transform.SetParent(challengeEntryModalObj.transform, false);
-        Image cardImage = card.GetComponent<Image>();
-        ApplyRoundedRectStyle(cardImage, uiRoundedRectSprite, 1.15f);
-        cardImage.color = Color.white;
-        Outline cardOutline = card.GetComponent<Outline>();
-        cardOutline.effectColor = new Color(0.886f, 0.910f, 0.941f, 0.75f);
-        cardOutline.effectDistance = new Vector2(1.5f, -1.5f);
-        Shadow cardShadow = card.GetComponent<Shadow>();
-        cardShadow.effectColor = new Color(0.06f, 0.12f, 0.25f, 0.16f);
-        cardShadow.effectDistance = new Vector2(0f, -10f);
-        RectTransform cardRect = card.GetComponent<RectTransform>();
-        cardRect.anchorMin = new Vector2(0.5f, 0.5f);
-        cardRect.anchorMax = cardRect.anchorMin;
-        cardRect.sizeDelta = new Vector2(800f, 640f);
-
-        GameObject titleObject = new GameObject("Title", typeof(RectTransform));
-        titleObject.transform.SetParent(card.transform, false);
-        challengeEntryTitleText = titleObject.AddComponent<TextMeshProUGUI>();
-        StyleBoldTMP(challengeEntryTitleText, 44f, new Color(0.059f, 0.090f, 0.161f));
-        challengeEntryTitleText.enableAutoSizing = true;
-        challengeEntryTitleText.fontSizeMin = 30f;
-        challengeEntryTitleText.fontSizeMax = 44f;
-        challengeEntryTitleText.rectTransform.anchoredPosition = new Vector2(0f, 210f);
-        challengeEntryTitleText.rectTransform.sizeDelta = new Vector2(680f, 70f);
-
-        GameObject descriptionObject = new GameObject("Description", typeof(RectTransform));
-        descriptionObject.transform.SetParent(card.transform, false);
-        challengeEntryDescriptionText = descriptionObject.AddComponent<TextMeshProUGUI>();
-        StyleBoldTMP(challengeEntryDescriptionText, 25f, new Color(0.39f, 0.44f, 0.52f));
-        challengeEntryDescriptionText.text = "Pay 500 Coins or watch a reward ad to enter.";
-        challengeEntryDescriptionText.rectTransform.anchoredPosition = new Vector2(0f, 140f);
-        challengeEntryDescriptionText.rectTransform.sizeDelta = new Vector2(700f, 52f);
-
-        GameObject closeButton = new GameObject(
-            "CloseButton", typeof(RectTransform), typeof(Button), typeof(Image));
-        closeButton.transform.SetParent(card.transform, false);
-        Button close = closeButton.GetComponent<Button>();
-        Image closeImage = closeButton.GetComponent<Image>();
-        ApplyCircleStyle(closeImage);
-        closeImage.color = new Color(0.945f, 0.961f, 0.976f);
-        RectTransform closeRect = closeButton.GetComponent<RectTransform>();
-        closeRect.anchorMin = new Vector2(1f, 1f);
-        closeRect.anchorMax = closeRect.anchorMin;
-        closeRect.anchoredPosition = new Vector2(-34f, -34f);
-        closeRect.sizeDelta = new Vector2(52f, 52f);
-        TextMeshProUGUI closeText = CreateHomeText(
-            closeButton.transform, "CloseText", "×", 32f, new Color(0.20f, 0.25f, 0.33f),
-            Vector2.zero, new Vector2(48f, 48f));
-        closeText.fontStyle = FontStyles.Bold;
-        close.onClick.AddListener(() =>
-        {
-            pendingNewChallengeGamePurchase = false;
-            challengeEntryModalObj.SetActive(false);
-            isPaused = true;
-        });
-
-        GameObject coinButtonObject = CreatePillButton(
-            card.transform, "Play500CoinsBtn", "500 Coins", new Color(0.145f, 0.388f, 0.922f),
-            Color.white, new Vector2(0f, 42f), new Vector2(660f, 112f), 38f, false);
-        challengeEntryCoinButton = coinButtonObject.GetComponent<Button>();
-        challengeEntryCoinButtonImage = coinButtonObject.GetComponent<Image>();
-        challengeEntryCoinText = coinButtonObject.GetComponentInChildren<TextMeshProUGUI>();
-        AddCoinIconToButton(coinButtonObject);
-        challengeEntryCoinButton.onClick.AddListener(() =>
-        {
-            if (playerCoins < 500)
-            {
-                RefreshChallengeEntryModal();
-                ShowChallengeEntryToast("Not enough coins! Watch Reward Ad.");
-                return;
-            }
-
-            bool startingFreshNewGame = pendingNewChallengeGamePurchase;
-            pendingNewChallengeGamePurchase = false;
-            playerCoins -= 500;
-            UpdateCoinAndHintUI();
-            CompleteChallengeEntryUnlock(selectedChallengeMode, startingFreshNewGame);
-        });
-
-        GameObject adButtonObject = CreatePillButton(
-            card.transform, "PlayRewardAdBtn", "Watch Reward Ad", new Color(0.063f, 0.725f, 0.506f),
-            Color.white, new Vector2(0f, -92f), new Vector2(660f, 112f), 36f, false);
-        Button adButton = adButtonObject.GetComponent<Button>();
-        adButton.onClick.AddListener(() =>
-        {
-            ChallengeMode targetMode = selectedChallengeMode;
-            bool startingFreshNewGame = pendingNewChallengeGamePurchase;
-            PlaySimulatedVideoAd(() =>
-            {
-                pendingNewChallengeGamePurchase = false;
-                CompleteChallengeEntryUnlock(targetMode, startingFreshNewGame);
-            });
-        });
-
-        GameObject statusObject = new GameObject("Status", typeof(RectTransform));
-        statusObject.transform.SetParent(card.transform, false);
-        challengeEntryStatusText = statusObject.AddComponent<TextMeshProUGUI>();
-        StyleBoldTMP(challengeEntryStatusText, 24f, new Color(0.75f, 0.20f, 0.20f));
-        challengeEntryStatusText.rectTransform.anchoredPosition = new Vector2(0f, -220f);
-        challengeEntryStatusText.rectTransform.sizeDelta = new Vector2(700f, 52f);
-
-        challengeEntryModalObj.SetActive(false);
-    }
-
-    public void OpenDailyChallengeEntryModal()
-    {
-        RequestChallengeRun(ChallengeMode.Daily);
-    }
-
-    void RefreshChallengeEntryModal()
-    {
-        if (challengeEntryTitleText != null)
-        {
-            string modeLabel = GetChallengeModeLabel(selectedChallengeMode);
-            challengeEntryTitleText.text = pendingNewChallengeGamePurchase
-                ? modeLabel + " - New Game"
-                : modeLabel;
-        }
-        if (challengeEntryDescriptionText != null)
-        {
-            challengeEntryDescriptionText.text = pendingNewChallengeGamePurchase
-                ? "Pay 500 Coins or watch a reward ad to start a new puzzle."
-                : "Pay 500 Coins or watch a reward ad to enter.";
-        }
-        if (challengeEntryCoinText != null)
-        {
-            challengeEntryCoinText.text = "500 Coins";
-            challengeEntryCoinText.color = playerCoins < 500
-                ? new Color(0.29f, 0.33f, 0.40f)
-                : Color.white;
-        }
-        if (challengeEntryCoinButtonImage != null)
-            challengeEntryCoinButtonImage.color = playerCoins < 500
-                ? new Color(0.796f, 0.835f, 0.886f)
-                : new Color(0.145f, 0.388f, 0.922f);
-        if (challengeEntryStatusText != null)
-            challengeEntryStatusText.text = string.Empty;
-        if (challengeEntryToastRoutine != null)
-        {
-            StopCoroutine(challengeEntryToastRoutine);
-            challengeEntryToastRoutine = null;
-        }
-    }
-
     void ShowChallengeEntryToast(string message)
     {
         PlayBlockedSound();
@@ -10318,95 +9441,6 @@ public class GameManager : MonoBehaviour
             return true;
         string legacyKey = GetDateKey(date);
         return PlayerPrefs.GetInt(PrefDailyCompletedPrefix + legacyKey, 0) == 1;
-    }
-
-    void BuildEraserModal(Transform canvasTr)
-    {
-        Transform existing = canvasTr.Find("EraserModal");
-        if (existing != null) Destroy(existing.gameObject);
-
-        eraserModalObj = new GameObject("EraserModal", typeof(RectTransform), typeof(Image));
-        eraserModalObj.transform.SetParent(canvasTr, false);
-        EnsureRedSunburstBackdrop(eraserModalObj);
-
-        GameObject card = CreateYellowSunburstModalCard(eraserModalObj.transform, "EraserCard", new Vector2(820f, 780f));
-        GameObject titleObject = new GameObject("Title", typeof(RectTransform));
-        titleObject.transform.SetParent(card.transform, false);
-        TextMeshProUGUI title = titleObject.AddComponent<TextMeshProUGUI>();
-        title.text = "Choose an Eraser";
-        StyleBoldTMP(title, 54f, new Color(0.08f, 0.15f, 0.27f));
-        RectTransform titleRect = titleObject.GetComponent<RectTransform>();
-        titleRect.anchoredPosition = new Vector2(0f, 260f);
-        titleRect.sizeDelta = new Vector2(720f, 85f);
-
-        GameObject descriptionObject = new GameObject("Description", typeof(RectTransform));
-        descriptionObject.transform.SetParent(card.transform, false);
-        TextMeshProUGUI description = descriptionObject.AddComponent<TextMeshProUGUI>();
-        description.text = "Select a snake to remove from this level.";
-        StyleBoldTMP(description, 30f, new Color(0.25f, 0.32f, 0.43f));
-        RectTransform descriptionRect = descriptionObject.GetComponent<RectTransform>();
-        descriptionRect.anchoredPosition = new Vector2(0f, 195f);
-        descriptionRect.sizeDelta = new Vector2(740f, 60f);
-
-        GameObject freeButton = CreateEraserIconButton(
-            card.transform, "FreeEraserBtn", new Vector2(0f, 85f), new Vector2(110f, 110f),
-            () =>
-        {
-            if (CanUseFreeEraser())
-                BeginEraserSelection(true, 0);
-        }, out _, out _, false, false, false);
-        eraserFreeButton = freeButton.GetComponent<Button>();
-
-        GameObject adButton = CreatePillButton(
-            card.transform, "AdEraserBtn", "Watch Video Ad",
-            new Color(0.18f, 0.68f, 0.30f), Color.white,
-            new Vector2(0f, -85f), new Vector2(660f, 125f), 40f, true);
-        adButton.GetComponent<Button>().onClick.AddListener(() =>
-        {
-            PlaySimulatedVideoAd(() =>
-            {
-                rewardEraserCount += 1;
-                SaveProgress();
-                UpdateCoinAndHintUI();
-                RefreshBoosterBadges();
-                if (eraserModalObj != null) eraserModalObj.SetActive(false);
-                isPaused = false;
-            });
-        });
-
-        GameObject coinButton = CreatePillButton(
-            card.transform, "CoinEraserBtn", "Erase for 100 Coins",
-            Color.white, new Color(0.12f, 0.46f, 0.96f),
-            new Vector2(0f, -225f), new Vector2(660f, 120f), 38f, false);
-        AddCoinIconToButton(coinButton);
-        eraserCoinButtonText = coinButton.GetComponentInChildren<TextMeshProUGUI>();
-        coinButton.GetComponent<Button>().onClick.AddListener(() =>
-        {
-            if (playerCoins >= 100)
-            {
-                playerCoins -= 100;
-                rewardEraserCount += 1;
-                SaveProgress();
-                UpdateCoinAndHintUI();
-                RefreshBoosterBadges();
-                PlayBoosterSound();
-                if (eraserModalObj != null) eraserModalObj.SetActive(false);
-                isPaused = false;
-            }
-            else if (eraserCoinButtonText != null)
-            {
-                PlayBlockedSound();
-                eraserCoinButtonText.text = $"Need 100 Coins ({playerCoins})";
-            }
-        });
-
-        GameObject closeButton = CreateBorderlessTextButton(
-            card.transform, "CloseEraserBtn", "Close",
-            new Color(0.16f, 0.10f, 0.02f), new Vector2(0f, -330f), new Vector2(380f, 75f), 38f);
-        closeButton.GetComponent<Button>().onClick.AddListener(CloseEraserModal);
-
-        eraserModalObj.SetActive(false);
-        UpdateEraserAvailabilityUI();
     }
 
     void OpenEraserModal()
@@ -10491,6 +9525,7 @@ public class GameManager : MonoBehaviour
             return;
         }
 
+        bool usedFreeEraser = pendingFreeEraserUse;
         if (pendingFreeEraserUse)
         {
             if (pendingRewardEraserUse || rewardEraserCount > 0)
@@ -10505,7 +9540,7 @@ public class GameManager : MonoBehaviour
             }
         }
         if (pendingEraserCoinCost > 0)
-            playerCoins -= pendingEraserCoinCost;
+            SpendCoins(pendingEraserCoinCost, EconomySinks.Eraser100, "eraser_1");
 
         CancelEraserSelection();
         MarkCampaignMovePerformed();
@@ -10513,6 +9548,7 @@ public class GameManager : MonoBehaviour
         UpdateCoinAndHintUI();
         RefreshBoosterBadges();
         PlayEraseSound();
+        TrackBoosterUsed("clean", usedFreeEraser);
         snake.EraseImmediately();
         SaveUnfinishedActiveRunSnapshot();
     }
@@ -10529,58 +9565,25 @@ public class GameManager : MonoBehaviour
 
     void CloseEraserModal()
     {
+        TrackAdOfferDeclined(AdPlacements.EraserRefill);
         if (eraserModalObj != null)
             eraserModalObj.SetActive(false);
         isPaused = false;
     }
-
-    void BuildMultiplayerComingSoonModal(Transform canvasTr)
-    {
-        Transform existing = canvasTr.Find("MultiplayerModal");
-        if (existing != null) Destroy(existing.gameObject);
-
-        multiplayerModalObj = new GameObject("MultiplayerModal", typeof(RectTransform), typeof(Image));
-        multiplayerModalObj.transform.SetParent(canvasTr, false);
-        EnsureRedSunburstBackdrop(multiplayerModalObj);
-
-        GameObject card = CreateCleanWhiteModalCard(multiplayerModalObj.transform, "MultiplayerCard", new Vector2(760f, 620f));
-
-        GameObject tObj = new GameObject("Title");
-        tObj.transform.SetParent(card.transform, false);
-        TextMeshProUGUI tt = tObj.AddComponent<TextMeshProUGUI>();
-        tt.text = "Play with Friends";
-        StyleBoldTMP(tt, 58f, new Color(0.08f, 0.15f, 0.27f));
-        RectTransform tRt = tObj.GetComponent<RectTransform>();
-        tRt.anchoredPosition = new Vector2(0f, 110f);
-        tRt.sizeDelta = new Vector2(680f, 85f);
-
-        GameObject messageObject = new GameObject("ComingSoon");
-        messageObject.transform.SetParent(card.transform, false);
-        TextMeshProUGUI message = messageObject.AddComponent<TextMeshProUGUI>();
-        message.text = "Coming Soon";
-        StyleBoldTMP(message, 44f, new Color(0.20f, 0.42f, 0.68f));
-        RectTransform messageRect = messageObject.GetComponent<RectTransform>();
-        messageRect.anchoredPosition = new Vector2(0f, 0f);
-        messageRect.sizeDelta = new Vector2(680f, 75f);
-
-        GameObject closeBtn = CreateBorderlessTextButton(card.transform, "CloseMpBtn", "Back to Home", new Color(0.12f, 0.20f, 0.32f), new Vector2(0f, -155f), new Vector2(460f, 80f), 40f);
-        closeBtn.GetComponent<Button>().onClick.AddListener(() =>
-        {
-            multiplayerModalObj.SetActive(false);
-        });
-
-        multiplayerModalObj.SetActive(false);
-    }
-
     public void OpenMultiplayerComingSoonModal()
     {
+        if (proStudioPopupModals != null)
+        {
+            multiplayerModalObj = proStudioPopupModals.MultiplayerRootObject;
+            proStudioPopupModals.ShowComingSoonModal(() => TriggerHaptic(false));
+            return;
+        }
         if (multiplayerModalObj != null)
         {
             multiplayerModalObj.SetActive(true);
             multiplayerModalObj.transform.SetAsLastSibling();
         }
     }
-
     void PrepareChallengeRunSeedAndVariant(
         ChallengeMode mode,
         System.DateTime now,
@@ -10773,6 +9776,8 @@ public class GameManager : MonoBehaviour
         UpdateBoosterBarVisibility();
         ConfigureBoardBoundsAndCamera(true);
         RefreshGameplayBannerVisibility();
+        TrackLevelStarted("generated", pendingAnalyticsChallengeEntry);
+        pendingAnalyticsChallengeEntry = "free_daily";
     }
 
     public void OpenHomeScreen()
@@ -10809,6 +9814,12 @@ public class GameManager : MonoBehaviour
 
     void OpenChallengesScreen()
     {
+        if (!IsChallengeModeUnlocked())
+        {
+            OpenHomeScreen();
+            ShowHomeNotice("Challenge Mode Locked", "Complete Level 7 to unlock Challenge Mode!");
+            return;
+        }
         StopBoardIntroIfRunning();
         HideAllTutorialOverlaysImmediate();
         HideLevel2TooltipImmediate();
@@ -10854,6 +9865,7 @@ public class GameManager : MonoBehaviour
             ClearSavedChallengeSnapshot(activeChallengeMode);
             currentFailReason = FailReason.OutOfMoves;
             PlayBlockedSound();
+            TrackLevelFailed(FailReason.OutOfMoves);
             StartCoroutine(ShowGameOverModalAfterDelay(levelGeneration));
             return false;
         }
@@ -10914,28 +9926,6 @@ public class GameManager : MonoBehaviour
         if (generation != levelGeneration) yield break;
         if (adSimOverlayObj != null) adSimOverlayObj.SetActive(false);
         onRewardGranted?.Invoke();
-    }
-
-    GameObject CreateCleanWhiteModalCard(Transform parent, string name, Vector2 size)
-    {
-        GameObject card = new GameObject(name, typeof(RectTransform), typeof(Image), typeof(Shadow), typeof(Outline));
-        card.transform.SetParent(parent, false);
-        Image img = card.GetComponent<Image>();
-        ApplyRoundedRectStyle(img, uiRoundedRectSprite, 1.15f);
-        img.color = Color.white;
-
-        Outline outline = card.GetComponent<Outline>();
-        outline.effectColor = new Color(0.886f, 0.910f, 0.941f, 0.75f);
-        outline.effectDistance = new Vector2(1.5f, -1.5f);
-
-        Shadow sh = card.GetComponent<Shadow>();
-        sh.effectColor = new Color(0.06f, 0.12f, 0.25f, 0.16f);
-        sh.effectDistance = new Vector2(0f, -12f);
-
-        RectTransform rt = card.GetComponent<RectTransform>();
-        rt.anchoredPosition = Vector2.zero;
-        rt.sizeDelta = size;
-        return card;
     }
 
     GameObject CreatePillButton(Transform parent, string name, string label, Color bgCol, Color txtCol, Vector2 pos, Vector2 size, float fontSize, bool showVideoAdIcon)
@@ -11042,11 +10032,86 @@ public class GameManager : MonoBehaviour
         isPaused = !isPaused;
         if (isPaused)
             SaveUnfinishedActiveRunSnapshot();
-        if (pauseModalObj != null)
+
+        if (proStudioPopupModals != null)
+        {
+            if (isPaused)
+            {
+                proStudioPopupModals.ShowPauseModal(
+                    soundEffectsEnabled,
+                    hapticsEnabled,
+                    onResume: () => { TriggerHaptic(false); TogglePause(); },
+                    onRestart: HandlePauseRestartClicked,
+                    onSoundToggled: HandlePauseSoundToggled,
+                    onHapticsToggled: HandlePauseHapticsToggled,
+                    onMainMenu: HandlePauseMainMenuClicked);
+            }
+            else
+            {
+                proStudioPopupModals.HidePauseModal();
+            }
+        }
+        else if (pauseModalObj != null)
         {
             pauseModalObj.SetActive(isPaused);
             pauseModalObj.transform.SetAsLastSibling();
         }
+
+        RefreshGameplayBannerVisibility();
+    }
+
+    void HandlePauseRestartClicked()
+    {
+        TriggerHaptic(false);
+        TogglePause();
+        TrackLevelRetry("pause_menu");
+        if (isChallengeMode)
+        {
+            RestartCurrentChallengeSameBoard();
+        }
+        else
+        {
+            ClearUnfinishedCampaignSnapshot();
+            hasStartedCurrentCampaignSession = true;
+            pendingAnalyticsCampaignEntry = "pause_restart";
+            LoadLevel(currentLevel);
+        }
+    }
+
+    void HandlePauseSoundToggled(bool enabled)
+    {
+        soundEffectsEnabled = enabled;
+        if (audioFeedback != null)
+            audioFeedback.SetEnabled(soundEffectsEnabled);
+        SaveProgress();
+        TrackSettingsToggled("sound_effects", soundEffectsEnabled);
+        if (soundEffectsToggleBtnText != null)
+            soundEffectsToggleBtnText.text = soundEffectsEnabled ? "Sound Effects: ON" : "Sound Effects: OFF";
+        proStudioPopupModals?.SyncPreferenceToggles(soundEffectsEnabled, hapticsEnabled);
+        TriggerHaptic(false);
+    }
+
+    void HandlePauseHapticsToggled(bool enabled)
+    {
+        hapticsEnabled = enabled;
+        SaveProgress();
+        TrackSettingsToggled("haptics", hapticsEnabled);
+        if (hapticsToggleBtnText != null)
+            hapticsToggleBtnText.text = hapticsEnabled ? "Haptics (Vibration): ON" : "Haptics (Vibration): OFF";
+        proStudioPopupModals?.SyncPreferenceToggles(soundEffectsEnabled, hapticsEnabled);
+        TriggerHaptic(false);
+    }
+
+    void HandlePauseMainMenuClicked()
+    {
+        TriggerHaptic(false);
+        SaveUnfinishedActiveRunSnapshot();
+        isPaused = false;
+        if (proStudioPopupModals != null)
+            proStudioPopupModals.HidePauseModal();
+        else if (pauseModalObj != null)
+            pauseModalObj.SetActive(false);
+        OpenHomeScreen();
     }
 
     void StyleBoldTMP(TextMeshProUGUI tmp, float size, Color col)
@@ -11273,6 +10338,7 @@ public class GameManager : MonoBehaviour
         LoadProgress(false);
         SaveProgress();
 
+        if (halfTimeAdModalObj != null) halfTimeAdModalObj.SetActive(false);
         if (pauseModalObj != null) pauseModalObj.SetActive(false);
         if (winModalObj != null) winModalObj.SetActive(false);
         if (gameOverModalObj != null) gameOverModalObj.SetActive(false);
@@ -11289,23 +10355,21 @@ public class GameManager : MonoBehaviour
         UpdateTopLevelDifficultyHeader(
             $"Level {currentLevel}", true, GetCampaignDifficultyLabel(currentLevel));
 
-        // Point 9: Timer active on Level 11+ (02:30)
-        if (currentLevel > 10)
+        // Point 9: Timer active strictly on Main Campaign Level 11+ (02:30)
+        if (IsMainCampaignTimedLevel(currentLevel))
         {
             totalTimerDuration = 150f;
             timeRemaining = 150f;
             isTimerActive = true;
             isTimerActiveForCurrentRun = true;
             isTimerRemovedForCurrentRun = false;
+            halfTimePopupShown = false;
             if (timerPillObj != null) timerPillObj.SetActive(true);
             UpdateTimerUI();
         }
         else
         {
-            isTimerActive = false;
-            isTimerActiveForCurrentRun = false;
-            isTimerRemovedForCurrentRun = false;
-            if (timerPillObj != null) timerPillObj.SetActive(false);
+            ClearUntimedTimerState();
         }
 
         if (lastGeneratedLevel != currentLevel)
@@ -11353,6 +10417,7 @@ public class GameManager : MonoBehaviour
             $"[MainLevel] L{currentLevel} | Snakes={activeSnakes.Count} | InitFree={dbgFree} | Waves={dbgWaves} | InwardOuter={dbgInwardPct:F0}% | Gatekeepers={dbgGatekeepers} | LongRay={dbgLongBlockers} | Source={levelSource}");
 
         initialSnakeCountInLevel = activeSnakes.Count;
+        TryAssignGoldenPowerSnakeForActiveCampaignLevel();
         ResetLevelProgress();
         UpdateSnakeCounter();
         HideAllTutorialOverlaysImmediate();
@@ -11367,12 +10432,23 @@ public class GameManager : MonoBehaviour
             PlayerPrefs.Save();
             HandcraftedLevelJson l2Cfg = GetHandcraftedLevelConfig(2);
             ShowLevel2TooltipIfNeeded(l2Cfg != null ? l2Cfg.tutorialHintText : "Clear blocking snakes first!");
+            TrackTutorialStep("L2_tooltip_shown");
+        }
+
+        if (hasStartedCurrentCampaignSession)
+        {
+            TrackLevelStarted(levelSource, pendingAnalyticsCampaignEntry);
+            pendingAnalyticsCampaignEntry = "fresh";
         }
     }
 
     void ResetLevelTransitionEffects()
     {
         levelGeneration++;
+        goldenPowerConsumedThisRun = false;
+        if (goldenPowerController != null)
+            goldenPowerController.ResetForLevelChange();
+        lastAnalyticsFailGeneration = -1;
         lastDisplayedTimerSeconds = -1;
         lastDisplayedSnakeCount = -1;
         isWinCelebrationActive = false;
@@ -13295,10 +12371,10 @@ public class GameManager : MonoBehaviour
         gameplayHudCanvasGroups.Clear();
         if (canvasTr == null) return;
 
-        AddHudCanvasGroupTarget(levelHeaderPillObj != null ? levelHeaderPillObj : (levelText != null ? levelText.gameObject : canvasTr.Find("LevelTitleText")?.gameObject));
-        AddHudCanvasGroupTarget(snakeCountPill != null ? snakeCountPill.gameObject : canvasTr.Find("CountBoxBG")?.gameObject);
+        AddHudCanvasGroupTarget(levelHeaderPillObj != null ? levelHeaderPillObj : (levelText != null ? levelText.gameObject : (canvasTr.Find("GameplayHudStrip/LevelHeaderPill")?.gameObject ?? canvasTr.Find("LevelTitleText")?.gameObject)));
+        AddHudCanvasGroupTarget(snakeCountPill != null ? snakeCountPill.gameObject : (canvasTr.Find("GameplayHudStrip/CountBoxBG")?.gameObject ?? canvasTr.Find("CountBoxBG")?.gameObject));
         AddHudCanvasGroupTarget(heartsContainer != null ? heartsContainer.gameObject : canvasTr.Find("HeartsContainer")?.gameObject);
-        AddHudCanvasGroupTarget(pauseButton != null ? pauseButton.gameObject : canvasTr.Find("PauseButton")?.gameObject);
+        AddHudCanvasGroupTarget(pauseButton != null ? pauseButton.gameObject : (canvasTr.Find("GameplayHudStrip/PauseButton")?.gameObject ?? canvasTr.Find("PauseButton")?.gameObject));
         AddHudCanvasGroupTarget(timerPillObj != null ? timerPillObj : canvasTr.Find("TopTimerPill")?.gameObject);
         AddHudCanvasGroupTarget(canvasTr.Find("LevelProgressBar")?.gameObject);
         AddHudCanvasGroupTarget(gameplayBoosterContainerObj != null ? gameplayBoosterContainerObj : canvasTr.Find("GameplayBoosterContainer")?.gameObject);
@@ -13338,7 +12414,80 @@ public class GameManager : MonoBehaviour
             || (freeGiftPanelObj != null && freeGiftPanelObj.activeSelf)
             || (getFreeCoinsModalObj != null && getFreeCoinsModalObj.activeSelf)
             || (multiplayerModalObj != null && multiplayerModalObj.activeSelf)
-            || (helpAboutModalController != null && helpAboutModalController.IsOpen);
+            || (helpAboutModalController != null && helpAboutModalController.IsOpen)
+            || (challengeOnboardingModals != null && challengeOnboardingModals.IsAnyModalOpen);
+    }
+
+    void EnsureChallengeOnboardingModals(Transform canvasTr)
+    {
+        if (canvasTr == null) return;
+        if (challengeOnboardingModals == null)
+            challengeOnboardingModals = canvasTr.GetComponent<ChallengeOnboardingModals>();
+        if (challengeOnboardingModals == null)
+            challengeOnboardingModals = canvasTr.gameObject.AddComponent<ChallengeOnboardingModals>();
+
+        TMP_FontAsset uiFont = levelText != null ? levelText.font : TMP_Settings.defaultFontAsset;
+        challengeOnboardingModals.Initialize(
+            canvasTr,
+            uiRoundedRectSprite,
+            uiPillSprite,
+            uiCircleSprite,
+            winStarSprite != null ? winStarSprite : winnerIconSprite,
+            uiFont,
+            () => { TriggerHaptic(false); PlayButtonSound(); },
+            friendsTrophySprite);
+
+        EnsureGoldenPowerController();
+    }
+
+    void EnsureProStudioPopupModals(Transform canvasTr)
+    {
+        if (canvasTr == null) return;
+        if (proStudioPopupModals == null)
+            proStudioPopupModals = canvasTr.GetComponent<ProStudioPopupModals>();
+        if (proStudioPopupModals == null)
+            proStudioPopupModals = canvasTr.gameObject.AddComponent<ProStudioPopupModals>();
+
+        TMP_FontAsset uiFont = levelText != null ? levelText.font : TMP_Settings.defaultFontAsset;
+        Sprite royalCrownSprite = (winnerIconSprite != null && winnerIconSprite != friendsTrophySprite)
+            ? winnerIconSprite
+            : Resources.Load<Sprite>("crown");
+        proStudioPopupModals.Initialize(canvasTr, uiFont, () => TriggerHaptic(false), royalCrownSprite);
+        pauseModalObj = proStudioPopupModals.PauseRootObject;
+        winModalObj = proStudioPopupModals.VictoryRootObject;
+        settingsModalObj = proStudioPopupModals.SettingsRootObject;
+        multiplayerModalObj = proStudioPopupModals.MultiplayerRootObject;
+        soundEffectsToggleBtnText = null;
+        hapticsToggleBtnText = null;
+    }
+
+    public bool IsGoldenChainExitInProgress
+        => goldenPowerController != null && goldenPowerController.IsChainExiting;
+
+    void EnsureGoldenPowerController()
+    {
+        if (goldenPowerController == null)
+            goldenPowerController = GetComponent<GoldenPowerSnakeController>();
+        if (goldenPowerController == null)
+            goldenPowerController = gameObject.AddComponent<GoldenPowerSnakeController>();
+    }
+
+    void TryAssignGoldenPowerSnakeForActiveCampaignLevel()
+    {
+        EnsureGoldenPowerController();
+        if (goldenPowerController == null)
+            return;
+
+        goldenPowerConsumedThisRun = false;
+        goldenPowerController.ResetForLevelChange();
+
+        if (!GoldenPowerSnakeController.IsGoldenPowerLevel(currentLevel, isChallengeMode))
+            return;
+
+        SnakeController chosen = GoldenPowerSnakeController.SelectGoldenPowerSnakeCandidate(
+            activeSnakes, currentCols, currentRows);
+        if (chosen != null)
+            goldenPowerController.AssignGoldenSnake(chosen);
     }
 
     void StopBoardIntroIfRunning()
@@ -13748,6 +12897,7 @@ public class GameManager : MonoBehaviour
             tutorialTapRootObj.SetActive(true);
             tutorialLayerObj.transform.SetAsLastSibling();
             UpdateTutorialVisuals();
+            TrackTutorialStep("L1_tap_start");
             return;
         }
 
@@ -13767,6 +12917,7 @@ public class GameManager : MonoBehaviour
                 "Stuck? Tap Hint to highlight a free snake!",
                 hintIconSprite,
                 hintBadgeText != null ? hintBadgeText.text : "1");
+            TrackTutorialStep("L3_hint_spotlight");
             return;
         }
 
@@ -13786,6 +12937,7 @@ public class GameManager : MonoBehaviour
                 "Tap Grid to see clear exit paths!",
                 gridGuideButtonSprite,
                 gridBadgeText != null ? gridBadgeText.text : "1");
+            TrackTutorialStep("L4_grid_spotlight");
             return;
         }
 
@@ -13806,6 +12958,7 @@ public class GameManager : MonoBehaviour
                 "Tap Clean to remove a blocking snake!",
                 eraserIconSprite,
                 eraserBadgeText != null ? eraserBadgeText.text : "1");
+            TrackTutorialStep("L5_clean_spotlight");
         }
     }
 
@@ -13881,11 +13034,20 @@ public class GameManager : MonoBehaviour
         if (!activateBooster) return;
 
         if (completedStep == 3)
+        {
+            TrackTutorialStep("L3_hint_done");
             GiveHint();
+        }
         else if (completedStep == 4)
+        {
+            TrackTutorialStep("L4_grid_done");
             UseGridGuide();
+        }
         else if (completedStep == 5)
+        {
+            TrackTutorialStep("L5_clean_done");
             BeginTutorialCleanSelection();
+        }
     }
 
     void CompleteTapTutorialSmoothly()
@@ -13896,6 +13058,7 @@ public class GameManager : MonoBehaviour
         tutorialHighlightedSnake = null;
         PlayerPrefs.SetInt(PrefTutorialTapDoneKey, 1);
         PlayerPrefs.Save();
+        TrackTutorialStep("L1_tap_done");
 
         if (tutorialFadeCoroutine != null)
             StopCoroutine(tutorialFadeCoroutine);
@@ -16936,6 +16099,7 @@ public class GameManager : MonoBehaviour
                 isPaused = true;
                 gridGuideAdModalObj.transform.SetAsLastSibling();
                 gridGuideAdModalObj.SetActive(true);
+                TrackAdOfferOpened(AdPlacements.GridRefill);
             }
             return;
         }
@@ -16949,6 +16113,7 @@ public class GameManager : MonoBehaviour
         RenderGridGuideLinesOnBoard();
         PlayBoosterSound();
         SaveUnfinishedActiveRunSnapshot();
+        TrackBoosterUsed("grid_guide", false);
     }
 
     void RenderGridGuideLinesOnBoard()
@@ -17037,6 +16202,27 @@ public class GameManager : MonoBehaviour
         activeSnakes.Remove(s);
         if (s != null && s.isExiting && !exitingSnakes.Contains(s))
             exitingSnakes.Add(s);
+
+        bool wasGoldenSnake = goldenPowerController != null && goldenPowerController.IsActiveGoldenSnake(s);
+        if (wasGoldenSnake)
+        {
+            goldenPowerConsumedThisRun = true;
+            if (s != null && s.isExiting && activeSnakes.Count > 0)
+            {
+                goldenPowerController.TryStartChainExit(
+                    s,
+                    activeSnakes,
+                    candidate => EvaluateEscapeMove(candidate, out _).IsValid,
+                    () => levelGeneration,
+                    () => isPaused,
+                    null);
+            }
+            else
+            {
+                goldenPowerController.ResetForLevelChange();
+            }
+        }
+
         UpdateSnakeCounter();
 
         if (activeSnakes.Count > 0)
@@ -17073,8 +16259,14 @@ public class GameManager : MonoBehaviour
 
             isTimerActive = false;
             int heartCount = Mathf.Clamp(lives, 1, 3);
-            int coinsEarned = isChallengeMode ? GetChallengeReward(activeChallengeMode) : (heartCount * 10);
-            AddCoins(coinsEarned);
+            int coinsEarned = isChallengeMode
+                ? GetChallengeReward(activeChallengeMode)
+                : GetMainCampaignCoinRewardForHearts(heartCount);
+            AddCoins(
+                coinsEarned,
+                isChallengeMode ? EconomySources.ChallengeClear : EconomySources.LevelClear,
+                GetCurrentLevelOrModeAnalyticsId());
+            TrackLevelCompleted(coinsEarned, heartsLeftAtWin, maxHeartsAtWin, wasTimedAtWin, recordedWinSeconds);
 
             if (isChallengeMode)
             {
@@ -17113,13 +16305,33 @@ public class GameManager : MonoBehaviour
                     PlayerPrefs.Save();
                 }
                 ClearSavedChallengeSnapshot(activeChallengeMode);
+                lastChallengeWinRewardSummary = BuildAndApplyChallengeWinRewardSummary(
+                    activeChallengeMode, heartsLeftAtWin, coinsEarned);
             }
             else
             {
+                lastChallengeWinRewardSummary = string.Empty;
                 hasStartedCurrentCampaignSession = false;
                 ClearUnfinishedCampaignSnapshot();
                 SaveProgress(currentLevel + 1);
+                if (currentLevel >= 7)
+                {
+                    ChallengeOnboardingModals.MarkChallengeModeUnlocked();
+                    RefreshChallengeModeLockUI();
+                }
                 RefreshFreeGiftPanel();
+
+                if (ChallengeOnboardingModals.TryAdvanceCompletedMilestone(
+                    currentLevel,
+                    out int unlockedMilestoneLevel,
+                    out bool targetIsZeroHearts))
+                {
+                    hasPendingMilestonePopup = true;
+                    pendingMilestonePopupLevel = unlockedMilestoneLevel;
+                    pendingMilestonePopupMode = targetIsZeroHearts
+                        ? ChallengeMode.ZeroHearts
+                        : ChallengeMode.OneMinuteRush;
+                }
             }
 
             isWinCelebrationActive = true;
@@ -17143,16 +16355,82 @@ public class GameManager : MonoBehaviour
         }
     }
 
+    static int GetMainCampaignCoinRewardForHearts(int heartsRemaining)
+    {
+        switch (heartsRemaining)
+        {
+            case 3: return 50;
+            case 2: return 20;
+            default: return 10;
+        }
+    }
+
     int GetChallengeReward(ChallengeMode mode)
     {
         switch (mode)
         {
-            case ChallengeMode.OneMinuteRush: return 50;
-            case ChallengeMode.ZeroHearts: return 75;
-            case ChallengeMode.OneHeartSurvival: return 100;
-            case ChallengeMode.MoveMaster: return 150;
-            default: return 250;
+            case ChallengeMode.OneMinuteRush:
+            case ChallengeMode.Daily:
+                if (lives >= 3) return 750;
+                if (lives == 2) return 200;
+                return 100;
+            case ChallengeMode.ZeroHearts:
+                return 750;
+            case ChallengeMode.OneHeartSurvival:
+                return 100;
+            case ChallengeMode.MoveMaster:
+                return 150;
+            default:
+                return 250;
         }
+    }
+
+    string BuildAndApplyChallengeWinRewardSummary(ChallengeMode mode, int heartsLeftAtWin, int coinsEarned)
+    {
+        if (mode == ChallengeMode.ZeroHearts)
+        {
+            string boosterLabel = GrantRandomZeroHeartsWinBooster();
+            return $"+{coinsEarned} Coins + {boosterLabel} Added!";
+        }
+
+        if (mode == ChallengeMode.OneMinuteRush || mode == ChallengeMode.Daily)
+        {
+            if (heartsLeftAtWin >= 3)
+                return $"Flawless! +{coinsEarned} Coins (3/3 Hearts)";
+            if (heartsLeftAtWin == 2)
+                return $"+{coinsEarned} Coins (2 Hearts Left)";
+            return $"+{coinsEarned} Coins (1 Heart Left)";
+        }
+
+        return $"{GetChallengeModeLabel(mode)} Cleared - +{coinsEarned} Coins!";
+    }
+
+    string GrantRandomZeroHeartsWinBooster()
+    {
+        int pick = Random.Range(0, 3);
+        string grantedLabel;
+        if (pick == 0)
+        {
+            remainingHints += 1;
+            grantedLabel = "1 Free Hint";
+        }
+        else if (pick == 1)
+        {
+            rewardEraserCount += 1;
+            PlayerPrefs.SetInt(PrefCleanCountKey, rewardEraserCount);
+            grantedLabel = "1 Free Clean";
+        }
+        else
+        {
+            remainingGridGuides += 1;
+            grantedLabel = "1 Free Grid";
+        }
+
+        SaveProgress();
+        PlayerPrefs.Save();
+        UpdateCoinAndHintUI();
+        RefreshBoosterBadges();
+        return grantedLabel;
     }
 
     public void OnSnakeEscapeAnimationFinished(SnakeController snake)
@@ -17345,7 +16623,52 @@ public class GameManager : MonoBehaviour
 
         if (generation != levelGeneration) yield break;
 
-        if (winModalObj != null)
+        if (proStudioPopupModals != null)
+        {
+            bool zeroHeartsPerfect = isChallengeMode && activeChallengeMode == ChallengeMode.ZeroHearts;
+            string praiseHeadline = (heartCount >= 3 || zeroHeartsPerfect)
+                ? "Masterful!"
+                : (heartCount == 2) ? "Nicely Solved!" : "Well Done!";
+            string clearedLabel = isChallengeMode
+                ? $"{GetChallengeModeLabel(activeChallengeMode).ToUpperInvariant()} CLEARED"
+                : $"LEVEL {currentLevel} CLEARED";
+            string challengeNote = !string.IsNullOrEmpty(lastChallengeWinRewardSummary)
+                ? lastChallengeWinRewardSummary
+                : $"{GetChallengeModeLabel(activeChallengeMode)} Cleared - Reward Added!";
+
+            int completedLevel = GetHighestCompletedMainLevel();
+            GetNextGiftMilestone(out int nextMilestoneLevel, out _);
+            float pct = Mathf.Clamp01((float)completedLevel / Mathf.Max(1, nextMilestoneLevel));
+
+            var modalData = new ProStudioPopupModals.VictoryModalData
+            {
+                isChallengeMode = isChallengeMode,
+                isZeroHeartsMode = zeroHeartsPerfect,
+                clearedPillLabel = clearedLabel,
+                headlinePraise = praiseHeadline,
+                earnedCoins = coinsEarned,
+                currentCoinBalance = playerCoins,
+                heartsLeft = heartsLeftAtWin,
+                maxHearts = maxHeartsAtWin,
+                litStars = zeroHeartsPerfect ? 3 : Mathf.Clamp(heartCount, 1, 3),
+                challengeRewardNote = challengeNote,
+                nextGoalLabel = $"Get Ready: Level {currentLevel + 1}",
+                nextGoalProgress01 = pct,
+                doubleCoinsBtnLabel = $"Claim 2x Coins (+{coinsEarned * 2})",
+                nextButtonLabel = isChallengeMode ? "Back to Challenges" : "Continue"
+            };
+
+            proStudioPopupModals.ShowVictoryModal(
+                modalData,
+                OnWinDoubleCoinsClicked,
+                OnWinNextClicked,
+                OnWinHomeClicked);
+            TrackAdOfferOpened(AdPlacements.DoubleCoins);
+
+            if (audioFeedback != null)
+                audioFeedback.PlayLevelComplete();
+        }
+        else if (winModalObj != null)
         {
             PopulateWinCelebrationModal(
                 heartCount, coinsEarned,
@@ -17356,6 +16679,7 @@ public class GameManager : MonoBehaviour
 
             winModalObj.transform.SetAsLastSibling();
             winModalObj.SetActive(true);
+            TrackAdOfferOpened(AdPlacements.DoubleCoins);
 
             if (audioFeedback != null)
                 audioFeedback.PlayLevelComplete();
@@ -17434,7 +16758,11 @@ public class GameManager : MonoBehaviour
             if (winMilestoneSectionObj != null) winMilestoneSectionObj.SetActive(false);
             if (winChallengeStatusObj != null) winChallengeStatusObj.SetActive(true);
             if (winChallengeStatusText != null)
-                winChallengeStatusText.text = $"{GetChallengeModeLabel(activeChallengeMode)} Cleared - Reward Added!";
+            {
+                winChallengeStatusText.text = !string.IsNullOrEmpty(lastChallengeWinRewardSummary)
+                    ? lastChallengeWinRewardSummary
+                    : $"{GetChallengeModeLabel(activeChallengeMode)} Cleared - Reward Added!";
+            }
         }
         else
         {
@@ -17650,6 +16978,7 @@ public class GameManager : MonoBehaviour
         ClearUnfinishedCampaignSnapshot();
         hasStartedCurrentCampaignSession = true;
         currentLevel++;
+        pendingAnalyticsCampaignEntry = "next_level";
         LoadLevel(currentLevel);
     }
 
@@ -17663,6 +16992,7 @@ public class GameManager : MonoBehaviour
             ClearSavedChallengeSnapshot(activeChallengeMode);
             currentFailReason = FailReason.OutOfLives;
             UpdateHeartsUI();
+            TrackLevelFailed(FailReason.OutOfLives);
             StartCoroutine(AnimateBrokenHeartAndFlash(0));
             StartCoroutine(ShowGameOverModalAfterDelay(levelGeneration));
             return;
@@ -17687,6 +17017,7 @@ public class GameManager : MonoBehaviour
                     ClearUnfinishedCampaignSnapshot();
                 }
                 currentFailReason = FailReason.OutOfLives;
+                TrackLevelFailed(FailReason.OutOfLives);
                 StartCoroutine(ShowGameOverModalAfterDelay(levelGeneration));
             }
             else
@@ -17694,49 +17025,6 @@ public class GameManager : MonoBehaviour
                 SaveUnfinishedActiveRunSnapshot();
             }
         }
-    }
-
-    IEnumerator ShowGameOverModalAfterDelay(int generation)
-    {
-        isPaused = true;
-        if (isChallengeMode)
-        {
-            isChallengeRunTerminated = true;
-            ClearSavedChallengeSnapshot(activeChallengeMode);
-        }
-        yield return WaitGameOverDelay;
-        if (generation != levelGeneration) yield break;
-
-        if (gameOverModalObj != null)
-        {
-            PurgeOrphanedBoardCircles();
-            HideLevel2TooltipImmediate();
-            RefreshOutOfLivesModalUI();
-            if (failCardRect != null)
-                failCardRect.localScale = Vector3.one * 0.75f;
-            gameOverModalObj.transform.SetAsLastSibling();
-            gameOverModalObj.SetActive(true);
-            PlayGameOverSound();
-
-            if (failCardRect != null)
-            {
-                float elapsed = 0f;
-                const float duration = 0.38f;
-                while (elapsed < duration)
-                {
-                    if (generation != levelGeneration || !gameOverModalObj.activeInHierarchy) yield break;
-                    elapsed += Time.unscaledDeltaTime;
-                    float u = Mathf.Clamp01(elapsed / duration);
-                    float scale = u < 0.68f
-                        ? Mathf.Lerp(0.75f, 1.03f, Mathf.SmoothStep(0f, 1f, u / 0.68f))
-                        : Mathf.Lerp(1.03f, 1.0f, (u - 0.68f) / 0.32f);
-                    failCardRect.localScale = Vector3.one * scale;
-                    yield return null;
-                }
-                failCardRect.localScale = Vector3.one;
-            }
-        }
-        else RestartCurrentRun();
     }
 
     IEnumerator AnimateBrokenHeartAndFlash(int brokenHeartIndex)
@@ -17834,6 +17122,7 @@ public class GameManager : MonoBehaviour
                 isPaused = true;
                 hintAdModalObj.transform.SetAsLastSibling();
                 hintAdModalObj.SetActive(true);
+                TrackAdOfferOpened(AdPlacements.HintRefill);
             }
             return;
         }
@@ -17852,6 +17141,7 @@ public class GameManager : MonoBehaviour
                 PlayBoosterSound();
                 sc.SetColor(sc.hintColor);
                 SaveUnfinishedActiveRunSnapshot();
+                TrackBoosterUsed("hint", false);
                 break;
             }
         }
@@ -18191,7 +17481,7 @@ public class GameManager : MonoBehaviour
                 float py = Mathf.Abs(y - half) - boxHalf;
                 float outDist = Mathf.Sqrt(Mathf.Max(px, 0f) * Mathf.Max(px, 0f) + Mathf.Max(py, 0f) * Mathf.Max(py, 0f));
                 float inDist = Mathf.Min(Mathf.Max(px, py), 0f);
-                float a = Mathf.Clamp01(0.5f - (outDist + inDist - texRadius));
+                float a = ProStudioModalTheme.SdfEdgeCoverage(outDist + inDist - texRadius, 0.85f);
                 pixels[rowOffset + x] = new Color(1f, 1f, 1f, a);
             }
         }
@@ -18220,7 +17510,7 @@ public class GameManager : MonoBehaviour
                 float px = Mathf.Abs(x - half) - boxHalfW;
                 float py = Mathf.Abs(y - half);
                 float outDist = Mathf.Sqrt(Mathf.Max(px, 0f) * Mathf.Max(px, 0f) + py * py);
-                float a = Mathf.Clamp01(0.5f - (outDist - texRadius));
+                float a = ProStudioModalTheme.SdfEdgeCoverage(outDist - texRadius, 0.85f);
                 pixels[rowOffset + x] = new Color(1f, 1f, 1f, a);
             }
         }
